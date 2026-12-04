@@ -1,5 +1,17 @@
 # politty
 
+## 0.17.9
+
+### Patch Changes
+
+- 802cdc3: chore(deps): update dependency @inquirer/prompts to v8.8.1
+- 93eba97: chore(deps): update typescript
+- 5c0041d: chore(deps): update typescript
+- Updated dependencies [802cdc3]
+- Updated dependencies [93eba97]
+- Updated dependencies [5c0041d]
+  - @politty/zod@0.7.9
+
 ## 0.17.8
 
 ### Patch Changes

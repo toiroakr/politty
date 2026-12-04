@@ -1,6 +1,6 @@
 {
   "name": "@politty/standard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A lightweight CLI framework inspired by citty with Standard Schema (Standard JSON Schema) integration for type-safe argument definitions",
   "keywords": [
     "argument-parser",
