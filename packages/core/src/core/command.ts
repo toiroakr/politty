@@ -117,9 +117,22 @@ type DepsFit<TChild, TParentDeps> = TChild extends () => Promise<infer TLoaded>
     ? DepsFitOf<TChild, TMeta, TParentDeps>
     : DepsFitOf<TChild, TChild, TParentDeps>;
 
-type DepsFitOf<TChild, TCommand, TParentDeps> = [TParentDeps] extends [DepsOf<TCommand>]
-  ? TChild
-  : SubCommandNeedsDeps<DepsOf<TCommand>, TParentDeps>;
+type DepsFitOf<TChild, TCommand, TParentDeps> =
+  true extends MisfitOf<TCommand, TParentDeps>
+    ? SubCommandNeedsDeps<DepsOf<TCommand>, TParentDeps>
+    : TChild;
+
+/**
+ * `true` for each command in the union `TCommand` whose deps the parent does not provide. A
+ * loader that returns one of several commands is checked against each, not against the union of
+ * their deps, which a parent providing only one member's deps would satisfy. `undefined` is
+ * dropped from the parent's side because `DepsOf` drops it from the command's.
+ */
+type MisfitOf<TCommand, TParentDeps> = TCommand extends unknown
+  ? [Exclude<TParentDeps, undefined>] extends [DepsOf<TCommand>]
+    ? false
+    : true
+  : never;
 
 /**
  * Config for defining a command

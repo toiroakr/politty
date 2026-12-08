@@ -321,6 +321,16 @@ export const show = defineCommand({
         expect(result.output).toMatch(/src\/main\.ts.*'unknown' is not assignable to type 'Deps/);
       });
 
+      it("types args.$deps?.x for a deps that may be undefined", () => {
+        const dir = depsProject(
+          "{ deps: realDeps }",
+          `const user = await args.$deps?.fetchUser("1");\n    return user?.name;`,
+          `const enabled = Math.random() > 0.5;
+export const realDeps = enabled ? { fetchUser: async (id: string) => ({ name: id }) } : undefined;\n`,
+        );
+        expect(typeCheck(compiler, dir)).toEqual({ status: 0, output: "" });
+      });
+
       it("makes one object type of a deps that is a union", () => {
         const dir = depsProject(
           "{ deps: realDeps }",

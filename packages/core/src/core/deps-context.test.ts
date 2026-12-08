@@ -265,6 +265,21 @@ describe("subcommand $deps types", () => {
     defineApp({ name: "described-other", subCommands: { fs: lazy(fsChild, async () => fsChild) } });
   });
 
+  it("checks every command a lazy loader can return, not the union of their deps", () => {
+    const pick = (clock: boolean) => async () => (clock ? clockChild : fsChild);
+    // @ts-expect-error -- the loader may return fsChild, whose Fs the parent does not provide
+    defineApp({ name: "either", subCommands: { either: pick(true) } });
+    expect(defineBoth({ name: "either-ok", subCommands: { either: pick(true) } }).name).toBe(
+      "either-ok",
+    );
+  });
+
+  it("accepts a parent and a child that share an optional deps type", () => {
+    const defineOptional = createDefineCommand<{}, Clock | undefined>();
+    const child = defineOptional({ name: "child", run: () => {} });
+    expect(defineOptional({ name: "parent", subCommands: { child } }).name).toBe("parent");
+  });
+
   it("keeps the deps type of the root command for runMain and runCommand", () => {
     const cli = defineBoth({ name: "cli", subCommands: { clockChild, fsChild } });
     expectTypeOf<DepsOf<typeof cli>>().toEqualTypeOf<Clock & Fs>();

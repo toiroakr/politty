@@ -23,11 +23,13 @@ const EXTENDABLE_HELPERS = [
   "  : T;",
 ];
 /**
- * `Deps` is extended with the type of `deps`, or with nothing when that is not an object type
- * (`unknown`, a primitive), which an interface cannot extend. Written as a generic alias
+ * `Deps` is extended with the type of `deps` without `undefined` (a `deps` that may be absent
+ * still types `args.$deps?.x`), or with nothing when that is not an object type (`unknown`,
+ * `undefined` alone, a primitive), which an interface cannot extend. Written as a generic alias
  * because TypeScript rejects the same conditional type written inline in the `extends` clause.
  */
-const DEPS_HELPER = "type __PolittyDepsOf<T> = [T] extends [object] ? __PolittyExtendable<T> : {};";
+const DEPS_HELPER =
+  "type __PolittyDepsOf<T> = [Exclude<T, undefined>] extends [never] ? {} : [Exclude<T, undefined>] extends [object] ? __PolittyExtendable<Exclude<T, undefined>> : {};";
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
 const DECLARATION_EXTENSION = /\.d(\.[^.]+)?\.([cm]?)ts$/;
 const SOURCE_EXTENSION = /\.([cm]?)tsx?$/;

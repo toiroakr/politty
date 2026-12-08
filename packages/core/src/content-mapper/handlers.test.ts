@@ -245,7 +245,7 @@ const __polittyDeps = realDeps;
 `);
     expect(text).toContain("type __PolittyExtendable<T>");
     expect(text).toContain(
-      "type __PolittyDepsOf<T> = [T] extends [object] ? __PolittyExtendable<T> : {};",
+      "type __PolittyDepsOf<T> = [Exclude<T, undefined>] extends [never] ? {} : [Exclude<T, undefined>] extends [object] ? __PolittyExtendable<Exclude<T, undefined>> : {};",
     );
     expect(text).toContain(`declare module "./index.js" {
   interface Deps extends __PolittyDepsOf<typeof __polittyDeps> {}
