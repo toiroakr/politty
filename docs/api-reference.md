@@ -104,8 +104,13 @@ In `defineCommand({ requiredPackages: [...] })`, each package loads before comma
 Executes a command as the CLI entry point. Signal handling (SIGINT, SIGTERM) is automatically enabled, and `process.exit` is called on termination.
 
 ```typescript
-async function runMain(command: Command, options?: MainOptions): Promise<never>;
+async function runMain<TCommand extends Command>(
+  command: TCommand,
+  options?: MainOptions<DepsOf<TCommand>>,
+): Promise<never>;
 ```
+
+`DepsOf<TCommand>` is the type of `args.$deps` of `command`, so `options.deps` is checked against it (see [`Deps`](#deps)). It is `unknown`, so any `deps` passes, when `command` is typed `AnyCommand` or `any`.
 
 #### Parameters
 
@@ -147,10 +152,10 @@ runMain(command, { version: "1.0.0", debug: true });
 Executes a command programmatically. Ideal for testing purposes. Does not call `process.exit` and does not handle signals.
 
 ```typescript
-async function runCommand<TResult>(
-  command: Command,
+async function runCommand<TResult, TCommand extends Command>(
+  command: TCommand,
   argv: string[],
-  options?: RunCommandOptions,
+  options?: RunCommandOptions<DepsOf<TCommand>>,
 ): Promise<RunResult<TResult>>;
 ```
 
@@ -182,7 +187,7 @@ console.log(result.exitCode);
 console.log(result.result);
 ```
 
-When the [Vite plugin](./recipes.md#reusing-the-options-of-the-cli-vite-plugin) has recorded the CLI entry and `command` is in its command tree, `runCommand` runs the command through its path from the recorded root and takes `globalArgs`, `setup` and `cleanup` from the recorded `runMain` call unless `options` sets them.
+When the [Vite plugin](./recipes.md#reusing-the-options-of-the-cli-vite-plugin) has recorded the CLI entry and `command` is in its command tree, `runCommand` runs the command through its path from the recorded root and takes `globalArgs`, `setup` and `cleanup` from the recorded `runMain` call unless `options` sets them. It never takes `deps` from the recorded call.
 
 ---
 
@@ -977,6 +982,20 @@ interface RunInvocation {
 
 ---
 
+### `Deps`
+
+The type of `args.$deps` for commands defined with `defineCommand`, and of the `deps` that `runMain`/`runCommand` take for them. Extend it by declaration merging, or bind a type per CLI with the second type argument of `createDefineCommand`. See [Injecting Dependencies](./advanced-features.md#injecting-dependencies) for usage.
+
+```typescript
+declare module "politty" {
+  interface Deps {
+    now: () => number;
+  }
+}
+```
+
+---
+
 ### `AgentInfo`
 
 The shape of `args.$agent`, the global `setup`/`cleanup` `agent`, and `detectAgent()`'s result. See [AI Coding Agents](./advanced-features.md#ai-coding-agents) for usage.
@@ -1187,7 +1206,7 @@ interface Logger {
 Type for options passed to `runMain`.
 
 ```typescript
-interface MainOptions {
+interface MainOptions<TDeps = never> {
   /** Command version */
   version?: string;
   /** Enable debug mode (show stack traces on errors) */
@@ -1217,6 +1236,8 @@ interface MainOptions {
    * directory, or `false` to disable. See "Faster Startup" in recipes.md.
    */
   compileCache?: boolean | string;
+  /** Dependencies every command receives as `args.$deps`. See "Injecting Dependencies" in advanced-features.md. */
+  deps?: TDeps;
 }
 ```
 
@@ -1227,7 +1248,7 @@ interface MainOptions {
 Type for options passed to `runCommand`.
 
 ```typescript
-interface RunCommandOptions {
+interface RunCommandOptions<TDeps = never> {
   /** Enable debug mode (show stack traces on errors) */
   debug?: boolean;
   /** Capture console and process.stdout/stderr output during execution (default: false) */
@@ -1248,6 +1269,8 @@ interface RunCommandOptions {
   cleanup?: ((context: GlobalCleanupContext) => void | Promise<void>) | undefined;
   /** Same as `MainOptions.agentHelp` */
   agentHelp?: MainOptions["agentHelp"];
+  /** Dependencies the command receives as `args.$deps`. Never taken from the recorded CLI. */
+  deps?: TDeps;
 }
 ```
 

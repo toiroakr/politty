@@ -1265,6 +1265,34 @@ describe("golden-test", () => {
       expect(content).toContain("mocked"); // the mock value should be in the output
     });
 
+    it("should pass the deps of the example config to the command", async () => {
+      vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+
+      const filePath = path.join(testDir, "examples-deps.md");
+
+      const commandWithDeps = defineCommand({
+        name: "deps-cli",
+        description: "CLI that reads its dependencies",
+        examples: [{ cmd: "", desc: "Run with deps" }],
+        run: (args) => {
+          console.log((args.$deps as { greeting: string } | undefined)?.greeting);
+        },
+      });
+
+      const result = await generateDoc({
+        command: commandWithDeps,
+        files: {
+          [filePath]: [""],
+        },
+        examples: {
+          "": { deps: { greeting: "from deps" } },
+        },
+      });
+
+      expect(result.success).toBe(true);
+      expect(fs.readFileSync(filePath, "utf-8")).toContain("from deps");
+    });
+
     // examples for command without examples defined (should be skipped)
     it("should skip examples config for command without examples", async () => {
       vi.stubEnv(UPDATE_GOLDEN_ENV, "true");

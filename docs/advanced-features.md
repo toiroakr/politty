@@ -286,6 +286,47 @@ The mapper does not run your code. It parses the entry and copies what the type 
 
 Problems the mapper finds (a missing `entry` option, no `typescript` or `tsrs` to read the entry with, an entry it cannot read, or an entry with no `runMain` call whose `globalArgs` it can read, or a `globalArgs` that uses a name declared inside a function; the message names the entry), and type errors in the copied code, are reported against `global-args.politty`.
 
+## Injecting Dependencies
+
+Pass what your commands depend on (API client factories, a clock, a file system) to `runMain` as `deps`. Every command receives the same value as `args.$deps` in `run`, `setup` and `cleanup`, and global effects receive it in their `args`. politty never reads it. Tests then pass fakes to `runCommand` instead of replacing modules (see [Passing Fakes to a Command](./recipes.md#passing-fakes-to-a-command)).
+
+```typescript
+import { arg, createDefineCommand, runMain, type GlobalArgs } from "politty";
+import { z } from "zod";
+
+type AppDeps = { fetchUser: (id: string) => Promise<{ name: string }> };
+
+const defineAppCommand = createDefineCommand<GlobalArgs, AppDeps>();
+
+export const show = defineAppCommand({
+  name: "show",
+  args: z.object({ id: arg(z.string(), { positional: true }) }),
+  run: async (args) => {
+    if (!args.$deps) throw new Error("No deps were given");
+    const user = await args.$deps.fetchUser(args.id);
+    console.log(user.name);
+  },
+});
+
+runMain(defineAppCommand({ name: "my-app", subCommands: { show } }), {
+  deps: {
+    fetchUser: async (id) => {
+      const response = await fetch(`https://example.com/users/${id}`);
+      return (await response.json()) as { name: string };
+    },
+  },
+});
+```
+
+`args.$deps` is `undefined` when no `deps` is given, and its type says so, like the other `$` helpers. It is non-enumerable like `$agent`, so a spread copy of `args` (`{ ...args }`) does not carry it.
+
+### Typing `args.$deps`
+
+- **`createDefineCommand<G, D>()`** binds `D` as the type of `args.$deps`, as in the example above. Its first type argument is the global args type; with the [content mapper](#deriving-globalargs-from-runmain-content-mapper), pass `GlobalArgs` there to keep the derived global options.
+- **Declaration merging** extends the `Deps` interface for every `defineCommand`: `declare module "politty" { interface Deps { fetchUser: (id: string) => Promise<{ name: string }> } }`. The content mapper does not derive `Deps` from the `runMain` call.
+
+`runMain` and `runCommand` check `deps` against the `args.$deps` type of the command they are given. Define the root command with the same factory as its subcommands (or extend `Deps`): a root from plain `defineCommand` takes any `deps`. A subcommand's `args.$deps` type is not compared with the root's, and a call that names its result type (`runCommand<R>(...)`) skips the check.
+
 ## AI Coding Agents
 
 Coding agents (Claude Code, Codex, Cursor, Gemini CLI, ...) run CLIs as often as humans do, but want different things from them. politty detects them from the environment so a CLI can tell agents things humans don't need, and switch defaults for them.

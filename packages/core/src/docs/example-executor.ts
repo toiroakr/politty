@@ -6,7 +6,7 @@ import type { ExampleCommandConfig, ExampleExecutionResult } from "./types.js";
  * Execute examples for a command and capture output
  *
  * @param examples - Examples to execute
- * @param config - Execution configuration (mock setup/cleanup)
+ * @param config - Execution configuration (mock setup/cleanup, deps)
  * @param rootCommand - Root command to execute against
  * @param commandPath - Command path for subcommands (e.g., ["config", "get"])
  * @returns Array of execution results with captured stdout/stderr
@@ -26,7 +26,7 @@ export async function executeExamples(
 
   try {
     for (const example of examples) {
-      const result = await executeSingleExample(example, rootCommand, commandPath);
+      const result = await executeSingleExample(example, rootCommand, commandPath, config.deps);
       results.push(result);
     }
   } finally {
@@ -46,6 +46,7 @@ async function executeSingleExample(
   example: Example,
   rootCommand: AnyCommand,
   commandPath: string[],
+  deps: unknown,
 ): Promise<ExampleExecutionResult> {
   // Parse command string into argv
   const exampleArgs = parseExampleCmd(example.cmd);
@@ -61,7 +62,7 @@ async function executeSingleExample(
   try {
     // Import runCommand dynamically to avoid circular dependency
     const { runCommand } = await import("../core/runner.js");
-    const result = await runCommand(rootCommand, argv);
+    const result = await runCommand(rootCommand, argv, { deps });
     success = result.success;
 
     // Also capture any errors from the result

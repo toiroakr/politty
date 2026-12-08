@@ -81,6 +81,23 @@ it("should mock setup", async () => {
 });
 ```
 
+### Passing Fakes to a Command
+
+When a command reads its dependencies from [`args.$deps`](./advanced-features.md#injecting-dependencies), pass fakes as `deps` instead of mocking modules:
+
+```typescript
+import { show } from "./commands/show";
+
+it("prints the user name", async () => {
+  const fetchUser = vi.fn(async () => ({ name: "Alice" }));
+
+  const result = await runCommand(show, ["42"], { deps: { fetchUser } });
+
+  expect(result.exitCode).toBe(0);
+  expect(fetchUser).toHaveBeenCalledWith("42");
+});
+```
+
 ### Testing a Command with the Options of Your CLI
 
 Pass the command you want to test straight to `runCommand`, whether it is the root command or a subcommand, without naming the parents it sits under. The global args, `setup` and `cleanup` of your CLI belong to `runMain`, so a bare `runCommand(deploy, argv)` runs without them. Pass them in `options` to get the same run as the real CLI:
@@ -127,7 +144,7 @@ it("deploys with the global options of the CLI", async () => {
 - Commands declared in the tree, including the metadata of `lazy()` subcommands, are matched without loading anything. Only when that finds nothing, for a command that a `lazy()` or async subcommand returns or for a command outside the tree, the `lazy()` and async subcommands are loaded, starting with the ones named like the command. A loader that uses `import()` loads each module once.
 - The lookup runs before `setup`, and a loader that it called is called again when the command runs. A loader that needs state from `setup`, that throws (a missing `requiredPackages` prerequisite, for example), or that returns a different command each time is skipped by the lookup, and the command then runs as if it were outside the recorded tree. A loader that waits for `setup` to finish never settles, and the lookup waits for it as well.
 - The recorded `globalArgs`, `setup` and `cleanup` apply as in the real CLI. The help of the subcommand shows its full path.
-- Options you pass to `runCommand` win, key by key. Pass `{ setup: undefined }` to run without the recorded `setup`. Only these three options are taken from the recorded call; `prompt` and the others are not. A `runCommand` call made inside the recorded `setup` or `cleanup`, or inside the `run` of a command that `runCommand` is running through the recorded CLI, does not use the recorded CLI at all: it runs as it does without the plugin, so it neither inherits the hooks again nor looks the command up in the recorded tree.
+- Options you pass to `runCommand` win, key by key. Pass `{ setup: undefined }` to run without the recorded `setup`. Only these three options are taken from the recorded call; `prompt`, `deps` and the others are not. A test that passes no `deps` runs with `args.$deps` undefined, never with the dependencies of the entry. The recorded `setup` and `cleanup` still use whatever the entry gave them. Loading the entry evaluates its `runMain` options, so build costly dependencies inside the functions that `deps` holds rather than when the entry loads. A `runCommand` call made inside the recorded `setup` or `cleanup`, or inside the `run` of a command that `runCommand` is running through the recorded CLI, does not use the recorded CLI at all: it runs as it does without the plugin, so it neither inherits the hooks again nor looks the command up in the recorded tree.
 - A command that is not in the recorded tree runs without the recorded options, as it does without the plugin. The lookup that found nothing may have loaded `lazy()` subcommands.
 - The real CLI runs an internal command (a command registered under a top-level key that starts with `__`) without the global args, `setup` and `cleanup`, and so does `runCommand` here.
 - The entry has to call `runMain` while its module is evaluated, or within one second after: a top-level `await runMain(...)` is fine, and so is a call that an asynchronous start-up makes shortly after the import. A later call runs the real CLI. The entry runs in the test process before the tests of each test file that loads politty, directly or through another module, so keep it free of work that must not happen in a test run, and do not import it from a test. When it throws before it calls `runMain`, the first `runCommand` call rejects with the error.

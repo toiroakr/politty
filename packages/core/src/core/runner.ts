@@ -21,6 +21,7 @@ import type {
   ArgSource,
   ArgsSchema,
   CollectedLogs,
+  DepsOf,
   GlobalCleanupContext,
   InternalRunOptions,
   Logger,
@@ -146,26 +147,22 @@ function buildGlobalSourceMap(
 }
 
 /**
- * Attach a non-enumerable `$invocation` helper to the final args object,
- * mirroring `attachArgSource`'s visibility (invisible to `Object.keys`/
- * `JSON.stringify`/spread, reachable via property access through
+ * Attach `$source`, `$invocation`, `$agent` and `$deps` to an args object that
+ * `run`, a hook, or an effect receives. They are non-enumerable (invisible to
+ * `Object.keys`/`JSON.stringify`/spread, reachable via property access through
  * `createDualCaseProxy`).
  */
-function attachInvocation(target: Record<string, unknown>, invocation: RunInvocation): void {
-  Object.defineProperty(target, "$invocation", {
-    value: invocation,
-    enumerable: false,
-  });
-}
-
-/**
- * Attach a non-enumerable `$agent` value to the final args object, mirroring
- * `attachInvocation`'s visibility.
- */
-function attachAgent(target: Record<string, unknown>, agent: AgentInfo | undefined): void {
-  Object.defineProperty(target, "$agent", {
-    value: agent,
-    enumerable: false,
+function attachRunMeta(
+  target: Record<string, unknown>,
+  sourceMap: Map<string, ArgSource>,
+  invocation: RunInvocation,
+  options: InternalCommandOptions,
+): void {
+  attachArgSource(target, sourceMap);
+  Object.defineProperties(target, {
+    $invocation: { value: invocation },
+    $agent: { value: options._agent },
+    $deps: { value: options.deps },
   });
 }
 
@@ -343,10 +340,10 @@ interface GlobalTrace {
  * expect(result.exitCode).toBe(0);
  * ```
  */
-export async function runCommand<TResult = unknown>(
-  command: AnyCommand,
+export async function runCommand<TResult = unknown, TCommand extends AnyCommand = AnyCommand>(
+  command: TCommand,
   argv: string[],
-  options: RunCommandOptions = {},
+  options: RunCommandOptions<DepsOf<TCommand>> = {},
 ): Promise<RunResult<TResult>> {
   const inHook = isInRecordedHook();
   if (!inHook && !isInRecordingScope()) await ensureRecordedCli();
@@ -377,7 +374,7 @@ export async function runCommand<TResult = unknown>(
 async function runCommandWithOptions<TResult = unknown>(
   command: AnyCommand,
   argv: string[],
-  options: RunCommandOptions,
+  options: RunCommandOptions<unknown>,
 ): Promise<RunResult<TResult>> {
   const globalExtracted = extractAndValidateGlobal(options);
   const agent = detectAgent();
@@ -501,7 +498,10 @@ function isInternalSubcommandInvocation(
  * runMain(command, { version: "1.0.0" });
  * ```
  */
-export async function runMain(command: AnyCommand, options: MainOptions = {}): Promise<never> {
+export async function runMain<TCommand extends AnyCommand>(
+  command: TCommand,
+  options: MainOptions<DepsOf<TCommand>> = {},
+): Promise<never> {
   if (isRecordingCli()) {
     recordCli(command, options);
     return new Promise<never>(() => {});
@@ -553,7 +553,7 @@ export async function runMain(command: AnyCommand, options: MainOptions = {}): P
   // Note: under exactOptionalPropertyTypes we must omit the keys (not
   // assign undefined), since `globalArgs?: ArgsSchema` does not accept
   // `undefined` as a value.
-  let effectiveOptions: MainOptions = options;
+  let effectiveOptions: MainOptions<unknown> = options;
   if (isInternalSubcommandInvocation(command, argv, globalExtractedForBypass)) {
     const { setup: _s, cleanup: _c, prompt: _p, globalArgs: _g, ...rest } = options;
     effectiveOptions = rest;
@@ -635,6 +635,7 @@ export async function runMain(command: AnyCommand, options: MainOptions = {}): P
     prompt: effectiveOptions.prompt,
     onUnknownSubcommand: effectiveOptions.onUnknownSubcommand,
     agentHelp: effectiveOptions.agentHelp,
+    deps: effectiveOptions.deps,
     _globalExtracted: globalExtracted,
     _globalCleanup: globalCleanup,
     _agent: agent,
@@ -1296,9 +1297,12 @@ async function runCommandInternal<TResult = unknown>(
         envFallbackGlobalFields,
         promptedGlobalFields,
       );
-      attachArgSource(validatedGlobalArgs, globalSourceMap);
-      attachInvocation(validatedGlobalArgs, resolveInvocation(command, context));
-      attachAgent(validatedGlobalArgs, options._agent);
+      attachRunMeta(
+        validatedGlobalArgs,
+        globalSourceMap,
+        resolveInvocation(command, context),
+        options,
+      );
       const proxiedGlobalArgs = createDualCaseProxy(validatedGlobalArgs);
       if (options._globalExtracted && !isCompletionInvocation) {
         if (options._globalTrace) options._globalTrace.effectsRan = true;
@@ -1377,9 +1381,12 @@ async function runCommandInternal<TResult = unknown>(
       envFallbackGlobalFields,
       promptedGlobalFields,
     );
-    attachArgSource(validatedGlobalArgs, globalSourceMap);
-    attachInvocation(validatedGlobalArgs, resolveInvocation(command, context));
-    attachAgent(validatedGlobalArgs, options._agent);
+    attachRunMeta(
+      validatedGlobalArgs,
+      globalSourceMap,
+      resolveInvocation(command, context),
+      options,
+    );
     const proxiedGlobalArgs = createDualCaseProxy(validatedGlobalArgs);
 
     // Run effects after all validations succeed (global effects first, then command effects)
@@ -1429,9 +1436,7 @@ async function runCommandInternal<TResult = unknown>(
               : "default",
       );
     }
-    attachArgSource(mergedPlainArgs, argSourceMap);
-    attachInvocation(mergedPlainArgs, resolveInvocation(command, context));
-    attachAgent(mergedPlainArgs, options._agent);
+    attachRunMeta(mergedPlainArgs, argSourceMap, resolveInvocation(command, context), options);
     const mergedArgs = createDualCaseProxy(mergedPlainArgs);
 
     // Run the command

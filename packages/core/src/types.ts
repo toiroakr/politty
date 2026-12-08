@@ -18,6 +18,20 @@ import type { PackageRequirement } from "./package-requirements.js";
 export interface GlobalArgs {}
 
 /**
+ * Dependencies interface for declaration merging: the type of the `deps`
+ * that `runMain`/`runCommand` pass to every command as `args.$deps`.
+ * Extend it to type `args.$deps` of every `defineCommand`:
+ *
+ * ```ts
+ * declare module "politty" {
+ *   interface Deps { clock: () => number; }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- intentionally empty for declaration merging
+export interface Deps {}
+
+/**
  * Detect empty interface (used for GlobalArgs declaration merging)
  */
 export type IsEmpty<T> = keyof T extends never ? true : false;
@@ -278,6 +292,19 @@ type AnyResult = any;
 export type AnyCommand = Command<ArgsSchema | undefined, AnyArgs, AnyResult>;
 
 /**
+ * The type of `args.$deps` of a command, which the `deps` that
+ * `runMain`/`runCommand` take for it must match.
+ */
+export type DepsOf<TCommand> =
+  TCommand extends CommandBase<ArgsSchema | undefined, infer TArgs>
+    ? unknown extends TArgs
+      ? unknown
+      : TArgs extends { $deps?: infer TDeps }
+        ? Exclude<TDeps, undefined>
+        : Deps
+    : Deps;
+
+/**
  * Subcommand value type (either a command or a lazy-loaded command)
  */
 export type SubCommandValue = AnyCommand | (() => Promise<AnyCommand>) | LazyCommand;
@@ -308,8 +335,9 @@ export type PromptResolver = (
 
 /**
  * Options for runMain (CLI entry point)
+ * @template TDeps - The type of `deps` (the root command's `args.$deps` type when passed to `runMain`)
  */
-export interface MainOptions {
+export interface MainOptions<TDeps = never> {
   /** Command version */
   version?: string;
   /** Enable debug mode (show stack traces on errors) */
@@ -372,6 +400,12 @@ export interface MainOptions {
    * bin-shim pattern that covers it.
    */
   compileCache?: boolean | string;
+  /**
+   * Dependencies to hand to every command as `args.$deps` (non-enumerable,
+   * like `$agent`), such as API client factories, so tests can pass fakes
+   * through `runCommand` instead of replacing modules. politty never reads it.
+   */
+  deps?: TDeps | undefined;
 }
 
 /**
@@ -399,8 +433,9 @@ export type UnknownSubcommandHandler = (context: {
 
 /**
  * Options for runCommand (programmatic/test usage)
+ * @template TDeps - The type of `deps` (the command's `args.$deps` type when passed to `runCommand`)
  */
-export interface RunCommandOptions {
+export interface RunCommandOptions<TDeps = never> {
   /** Enable debug mode (show stack traces on errors) */
   debug?: boolean;
   /** Capture console and process.stdout/stderr output during execution (default: false) */
@@ -431,6 +466,11 @@ export interface RunCommandOptions {
    * it as the `agentHelp` field.
    */
   agentHelp?: AgentHelp | undefined;
+  /**
+   * Dependencies to hand to the command as `args.$deps` (see
+   * `MainOptions.deps`). Not taken from a CLI that the Vite plugin recorded.
+   */
+  deps?: TDeps | undefined;
 }
 
 /**
@@ -462,6 +502,8 @@ export interface InternalRunOptions {
   onUnknownSubcommand?: UnknownSubcommandHandler | undefined;
   /** @internal Agent-only help preamble */
   agentHelp?: AgentHelp | undefined;
+  /** Dependencies attached to args as `$deps` */
+  deps?: unknown;
 }
 
 /**

@@ -143,6 +143,19 @@ describe("runCommand with a recorded CLI", () => {
     expect(setup).not.toHaveBeenCalled();
   });
 
+  it("does not use the recorded deps", async () => {
+    const run = vi.fn();
+    const deploy = deployWith(run);
+    recordCli(nested(deploy), { globalArgs, deps: { source: "entry" } });
+    const fake = { source: "test" };
+
+    await runCommand(deploy, ["prod"]);
+    await runCommand(deploy, ["prod"], { deps: fake });
+
+    expect(run.mock.calls[0]?.[0].$deps).toBeUndefined();
+    expect(run.mock.calls[1]?.[0].$deps).toBe(fake);
+  });
+
   it("does not use the recorded prompt resolver", async () => {
     const prompt = vi.fn();
     const deploy = deployWith(() => {});

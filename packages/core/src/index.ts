@@ -120,6 +120,9 @@ export type {
   // Command types
   Command,
   CommandBase,
+  // Deps passed to commands as args.$deps
+  Deps,
+  DepsOf,
   // Example types
   Example,
   // Global args

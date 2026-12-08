@@ -98,6 +98,8 @@ export interface ExampleCommandConfig {
   mock?: () => void | Promise<void>;
   /** Mock cleanup after running examples */
   cleanup?: () => void | Promise<void>;
+  /** Dependencies the examples' commands receive as `args.$deps` (see `RunCommandOptions.deps`) */
+  deps?: unknown;
 }
 
 /**

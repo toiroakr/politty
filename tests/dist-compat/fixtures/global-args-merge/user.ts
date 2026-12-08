@@ -1,12 +1,15 @@
-// Exercises the documented "Pattern 3" compatibility surface: augmenting
-// GlobalArgs on the "politty" module must merge into the args type that
-// defineCommand's run callback receives.
+// Exercises the documented "Pattern 3" GlobalArgs augmentation and the Deps
+// augmentation: both must merge on the "politty" module into the args type
+// that defineCommand's run callback receives.
 import { defineCommand } from "politty";
 import { z } from "zod";
 
 declare module "politty" {
   interface GlobalArgs {
     verbose: boolean;
+  }
+  interface Deps {
+    now: () => number;
   }
 }
 
@@ -16,6 +19,7 @@ defineCommand({
   run: (args) => {
     const v: boolean = args.verbose;
     const n: string = args.n;
-    return [v, n];
+    const now: (() => number) | undefined = args.$deps?.now;
+    return [v, n, now];
   },
 });

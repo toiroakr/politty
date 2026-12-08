@@ -6,6 +6,7 @@ import type {
   ArgSource,
   ArgsSchema,
   Command,
+  Deps,
   Example,
   GlobalArgs,
   IsEmpty,
@@ -41,7 +42,7 @@ export type MergedArgs<TLocalArgs, TGlobalArgs> =
   IsEmpty<TGlobalArgs> extends true ? TLocalArgs : TLocalArgs & WithCaseVariants<TGlobalArgs>;
 
 /**
- * Add the `$source`, `$invocation`, `$agent` and `$signal` run-time metadata helpers.
+ * Add the `$source`, `$invocation`, `$agent`, `$signal` and `$deps` run-time metadata helpers.
  *
  * `$source` reports whether a given field's final value came from an
  * explicit CLI token, a `field.env` fallback, a `prompt` resolver answer, or
@@ -61,19 +62,25 @@ export type MergedArgs<TLocalArgs, TGlobalArgs> =
  *
  * `$signal` is aborted when `runMain` receives SIGINT or SIGTERM before `run`
  * settles, with or without `gracefulShutdown`. `runCommand` never aborts it.
+ *
+ * `$deps` is the `deps` option given to `runMain` or `runCommand`, or
+ * `undefined` when none was given.
  */
-type WithRunMeta<T> = T & {
+type WithRunMeta<T, TDeps> = T & {
   $source?: (name: string) => ArgSource;
   $invocation?: RunInvocation;
   $agent?: AgentInfo | undefined;
   $signal?: AbortSignal;
+  /** The `deps` given to `runMain`/`runCommand`. Non-enumerable: `{ ...args }` drops it. */
+  $deps?: TDeps | undefined;
 };
 
 /**
- * Resolve merged args from schema and global args type
+ * Resolve merged args from schema, global args and deps types
  */
-type ResolvedArgs<TArgsSchema, TGlobalArgs> = WithRunMeta<
-  MergedArgs<InferArgs<TArgsSchema>, TGlobalArgs>
+type ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps = Deps> = WithRunMeta<
+  MergedArgs<InferArgs<TArgsSchema>, TGlobalArgs>,
+  TDeps
 >;
 
 /**
@@ -92,23 +99,27 @@ type DefaultSubCommandKey<TSubCommands> = TSubCommands extends SubCommandsRecord
  * @template TResult - The return type of run function (void if no run)
  * @template TGlobalArgs - Global args type (from declaration merging or factory)
  * @template TSubCommands - The `subCommands` record type (inferred from the config literal)
+ * @template TDeps - The type of `args.$deps` (from declaration merging or factory)
  */
 interface DefineCommandConfig<
   TArgsSchema extends ArgsSchema | undefined,
   TResult,
   TGlobalArgs,
   TSubCommands extends SubCommandsRecord | undefined = undefined,
+  TDeps = Deps,
 > {
   name: string;
   description?: string;
-  requiredPackages?: readonly PackageRequirement<ResolvedArgs<TArgsSchema, TGlobalArgs>>[];
+  requiredPackages?: readonly PackageRequirement<ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>>[];
   aliases?: string[];
   args?: TArgsSchema;
   subCommands?: TSubCommands;
-  setup?: (context: { args: ResolvedArgs<TArgsSchema, TGlobalArgs> }) => void | Promise<void>;
-  run?: (args: ResolvedArgs<TArgsSchema, TGlobalArgs>) => TResult;
+  setup?: (context: {
+    args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>;
+  }) => void | Promise<void>;
+  run?: (args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>) => TResult;
   cleanup?: (context: {
-    args: ResolvedArgs<TArgsSchema, TGlobalArgs>;
+    args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>;
     error?: Error | undefined;
   }) => void | Promise<void>;
   notes?: string;
@@ -146,20 +157,24 @@ export interface DefineCommandFn<TArgsBase extends ArgsSchema = ArgsSchema> {
  * {@link createDefineCommand}. Parameterized by the args-schema constraint
  * for the same adapter re-pinning as {@link DefineCommandFn}.
  */
-export interface BoundDefineCommandFn<TGlobalArgs, TArgsBase extends ArgsSchema = ArgsSchema> {
+export interface BoundDefineCommandFn<
+  TGlobalArgs,
+  TArgsBase extends ArgsSchema = ArgsSchema,
+  TDeps = Deps,
+> {
   <
     TArgsSchema extends TArgsBase | undefined = undefined,
     TResult = void,
     TSubCommands extends SubCommandsRecord | undefined = undefined,
   >(
-    config: RunnableConfig<TArgsSchema, TResult, TGlobalArgs, TSubCommands>,
-  ): RunnableCommand<TArgsSchema, ResolvedArgs<TArgsSchema, TGlobalArgs>, TResult>;
+    config: RunnableConfig<TArgsSchema, TResult, TGlobalArgs, TSubCommands, TDeps>,
+  ): RunnableCommand<TArgsSchema, ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>, TResult>;
   <
     TArgsSchema extends TArgsBase | undefined = undefined,
     TSubCommands extends SubCommandsRecord | undefined = undefined,
   >(
-    config: NonRunnableConfig<TArgsSchema, TGlobalArgs, TSubCommands>,
-  ): NonRunnableCommand<TArgsSchema, ResolvedArgs<TArgsSchema, TGlobalArgs>>;
+    config: NonRunnableConfig<TArgsSchema, TGlobalArgs, TSubCommands, TDeps>,
+  ): NonRunnableCommand<TArgsSchema, ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>>;
 }
 
 /**
@@ -167,7 +182,7 @@ export interface BoundDefineCommandFn<TGlobalArgs, TArgsBase extends ArgsSchema 
  * constraint for adapter re-pinning (see {@link DefineCommandFn}).
  */
 export interface CreateDefineCommandFn<TArgsBase extends ArgsSchema = ArgsSchema> {
-  <TGlobalArgs>(): BoundDefineCommandFn<TGlobalArgs, TArgsBase>;
+  <TGlobalArgs, TDeps = Deps>(): BoundDefineCommandFn<TGlobalArgs, TArgsBase, TDeps>;
 }
 
 /**
@@ -178,8 +193,9 @@ export interface RunnableConfig<
   TResult,
   TGlobalArgs,
   TSubCommands extends SubCommandsRecord | undefined = undefined,
-> extends DefineCommandConfig<TArgsSchema, TResult, TGlobalArgs, TSubCommands> {
-  run: (args: ResolvedArgs<TArgsSchema, TGlobalArgs>) => TResult;
+  TDeps = Deps,
+> extends DefineCommandConfig<TArgsSchema, TResult, TGlobalArgs, TSubCommands, TDeps> {
+  run: (args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>) => TResult;
   /** See `RunnableCommand.gracefulShutdown` */
   gracefulShutdown?: boolean;
   /** Not settable alongside `run` (see `NonRunnableConfig.defaultSubCommand`) */
@@ -193,7 +209,8 @@ export interface NonRunnableConfig<
   TArgsSchema extends ArgsSchema | undefined,
   TGlobalArgs,
   TSubCommands extends SubCommandsRecord | undefined = undefined,
-> extends Omit<DefineCommandConfig<TArgsSchema, void, TGlobalArgs, TSubCommands>, "run"> {
+  TDeps = Deps,
+> extends Omit<DefineCommandConfig<TArgsSchema, void, TGlobalArgs, TSubCommands, TDeps>, "run"> {
   run?: undefined;
   /** Not settable without `run` (see `RunnableConfig.gracefulShutdown`) */
   gracefulShutdown?: undefined;
@@ -308,6 +325,7 @@ export function defineCommand<
 /**
  * Create a typed defineCommand factory with pre-bound global args type.
  * This is the recommended pattern for type-safe global options.
+ * The optional second type argument types `args.$deps` (defaults to {@link Deps}).
  *
  * @example
  * ```ts
@@ -326,6 +344,10 @@ export function defineCommand<
  * });
  * ```
  */
-export function createDefineCommand<TGlobalArgs>(): BoundDefineCommandFn<TGlobalArgs> {
-  return defineCommand as BoundDefineCommandFn<TGlobalArgs>;
+export function createDefineCommand<TGlobalArgs, TDeps = Deps>(): BoundDefineCommandFn<
+  TGlobalArgs,
+  ArgsSchema,
+  TDeps
+> {
+  return defineCommand as BoundDefineCommandFn<TGlobalArgs, ArgsSchema, TDeps>;
 }
