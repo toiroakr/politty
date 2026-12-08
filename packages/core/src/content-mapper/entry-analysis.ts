@@ -455,6 +455,7 @@ function searchRunMain(reader: EntryReader): Search {
         const isGlobalUndefined =
           alias === UNDEFINED &&
           !reader.declarations.has(UNDEFINED) &&
+          !reader.imports.has(UNDEFINED) &&
           !scopes.some((scope) => scope.has(UNDEFINED));
         const spreadsArguments = node.arguments.slice(0, 2).some((arg) => ast.isSpreadElement(arg));
         const read = (name: string): OptionRead =>

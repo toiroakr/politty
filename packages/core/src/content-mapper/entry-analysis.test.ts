@@ -414,6 +414,13 @@ describe.each(API_PACKAGES)("readEntryModule with %s", (packageName) => {
     );
     expect((await reading(`${IMPORT}runMain(cli, options);`)).kind).toBe("unreadable");
     expect((await reading(`${IMPORT}runMain(...args);`)).kind).toBe("unreadable");
+    expect(
+      (
+        await reading(
+          `${IMPORT}import { options as undefined } from "./options.js";\nrunMain(cli, undefined);`,
+        )
+      ).kind,
+    ).toBe("unreadable");
     expect((await reading(`${IMPORT}runMain(cli, ...rest);`)).kind).toBe("unreadable");
     expect((await reading(`${IMPORT}function main(options) { runMain(cli, options); }`)).kind).toBe(
       "unreadable",
