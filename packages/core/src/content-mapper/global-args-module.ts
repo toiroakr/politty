@@ -131,7 +131,7 @@ function importStatements(
  * interface cannot extend it. The expressions are
  * copied along with the imports and declarations it references, so
  * TypeScript infers its type exactly as it does in the entry.
- * @param reference - What the entry passes as `globalArgs`
+ * @param reference - What the entry passes to `runMain` as `globalArgs` and as `deps`
  * @param entry - Absolute path of the entry module
  * @param entryFormat - How Node resolves the entry's static imports
  * @param generatedDir - Directory of the `.politty` file the module is served for

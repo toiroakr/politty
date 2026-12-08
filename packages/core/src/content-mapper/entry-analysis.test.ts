@@ -386,6 +386,7 @@ describe.each(API_PACKAGES)("readEntryModule with %s", (packageName) => {
   it("reports a runMain call that sets neither globalArgs nor deps as nothing to derive", async () => {
     expect((await reading(`${IMPORT}runMain(cli);`)).kind).toBe("empty");
     expect((await reading(`${IMPORT}runMain(cli, {});`)).kind).toBe("empty");
+    expect((await reading(`${IMPORT}runMain(cli, undefined);`)).kind).toBe("empty");
     expect((await reading(`${IMPORT}runMain(cli, { displayErrors: false });`)).kind).toBe("empty");
     expect(
       (await reading(`${IMPORT}const options = { debug: true };\nrunMain(cli, options);`)).kind,

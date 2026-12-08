@@ -46,6 +46,8 @@ export interface GlobalArgsReference {
 const RUN_MAIN = "runMain";
 const GLOBAL_ARGS = "globalArgs";
 const DEPS = "deps";
+/** `runMain(cli, undefined)` uses the default options, as if the argument were left out. */
+const UNDEFINED = "undefined";
 const EXPORT_PREFIX = /^export\s+(default\s+)?/;
 
 function bindingNames(ast: AstModule, name: Ast.Node | undefined, into: string[] = []): string[] {
@@ -450,8 +452,16 @@ function searchRunMain(reader: EntryReader): Search {
         const options = node.arguments[1] && unwrap(ast, node.arguments[1]);
         const alias = options && ast.isIdentifier(options) ? options.text : undefined;
         const shadowed = alias !== undefined && scopes.some((scope) => scope.has(alias));
+        const isGlobalUndefined =
+          alias === UNDEFINED &&
+          !reader.declarations.has(UNDEFINED) &&
+          !scopes.some((scope) => scope.has(UNDEFINED));
         const read = (name: string): OptionRead =>
-          !options ? ABSENT : shadowed ? UNKNOWN : optionOf(reader, options, name);
+          !options || isGlobalUndefined
+            ? ABSENT
+            : shadowed
+              ? UNKNOWN
+              : optionOf(reader, options, name);
         const globalArgs = read(GLOBAL_ARGS);
         const deps = read(DEPS);
         if (globalArgs.state === "found" || deps.state === "found") {
