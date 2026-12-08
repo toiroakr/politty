@@ -690,3 +690,5 @@ add the reported `seed` and `path` to that property's `fc.assert` options to rep
 ## License
 
 MIT
+
+Additional generated properties cover CLI parsing, negation, case proxies, shell quoting, completion formatting, and unflattening. They run as part of the normal test suite.
