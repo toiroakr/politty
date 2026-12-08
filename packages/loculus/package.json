@@ -1,6 +1,6 @@
 {
   "name": "@politty/loculus",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Politty CLI framework with flat loculus schemas",
   "keywords": [
     "argument-parser",
