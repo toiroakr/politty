@@ -678,6 +678,15 @@ For commands or options that need a separately installed package, see [Optional 
 
 Use flat string-input schemas with the same command, help, completion and prompt APIs as `@politty/zod`. See [the adapter guide](packages/loculus/README.md). Install `@politty/loculus` with `loculus ^0.2.3`.
 
+## Repository tests
+
+The unit suite includes fast-check properties for CLI value preservation,
+option terminators, and nested argument records, with 300 generated cases per
+property. Run them with
+`pnpm exec vitest run --project unit packages/core/src/parser/argv-parser.property.test.ts packages/core/src/adapter/unflatten.property.test.ts`.
+On failure, fast-check reports a minimized counterexample, `seed`, and `path`;
+add the reported `seed` and `path` to that property's `fc.assert` options to replay it.
+
 ## License
 
 MIT
