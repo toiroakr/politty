@@ -100,11 +100,10 @@ describe("CLI boundary properties", () => {
     fc.assert(
       fc.property(value, (text) => {
         for (const quote of [ansiC, shSingleQuote]) {
-          const output = execFileSync(
-            "bash",
-            ["--noprofile", "--norc", "-c", `printf '%s' ${quote(text)}`],
-            { encoding: "utf8" },
-          );
+          const output = execFileSync("bash", ["--noprofile", "--norc"], {
+            input: `printf '%s' ${quote(text)}`,
+            encoding: "utf8",
+          });
           expect(output).toBe(text);
         }
       }),
