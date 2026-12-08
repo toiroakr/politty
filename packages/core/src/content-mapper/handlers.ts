@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ResolutionMode } from "typescript/sync";
 import { API_PACKAGES, loadCorsa, type ApiPackage, type Corsa } from "./corsa.js";
-import { readGlobalArgs } from "./entry-analysis.js";
+import { readEntryModule } from "./entry-analysis.js";
 import { buildGlobalArgsModule, EMPTY_MODULE, type ModuleFormat } from "./global-args-module.js";
 import type { JsonRpcHandler } from "./rpc.js";
 
@@ -165,19 +165,30 @@ function readEntry(
   const resolver = api.createModuleResolver(options);
   const lease = api.createSourceFile(entry, source);
   try {
-    const reference = readGlobalArgs(ast, lease.sourceFile);
-    if (!reference) {
+    const reading = readEntryModule(ast, lease.sourceFile);
+    if (reading.kind === "no-run-main") {
       return {
         text: EMPTY_MODULE,
-        problem: `${entry} has no runMain(command, { globalArgs }) call whose globalArgs the mapper can read; write globalArgs in the options object (or in a top-level const passed as options), with no spread, computed key, or method or accessor named globalArgs after it`,
+        problem: `${entry} has no runMain call; point the "${ENTRY_OPTION}" option at the module that calls runMain`,
         watchedFiles: [entry],
       };
     }
+    if (reading.kind === "unreadable") {
+      return {
+        text: EMPTY_MODULE,
+        problem: `${entry} has a runMain call whose globalArgs or deps the mapper cannot read; write them in the options object (or in a top-level const passed as options), with no spread, computed key, or method or accessor named globalArgs or deps after it`,
+        watchedFiles: [entry],
+      };
+    }
+    if (reading.kind === "empty") {
+      return { text: EMPTY_MODULE, problem: undefined, watchedFiles: [entry] };
+    }
+    const { reference } = reading;
     if (reference.unresolved.length > 0) {
       const names = reference.unresolved.map((name) => `\`${name}\``).join(", ");
       return {
         text: EMPTY_MODULE,
-        problem: `${entry} passes a globalArgs that uses ${names}, which is declared inside a function or block; the mapper copies only top-level declarations, so declare ${reference.unresolved.length === 1 ? "it" : "them"} at the top level of the entry (or in a module the entry imports)`,
+        problem: `${entry} passes a globalArgs or deps that uses ${names}, which is declared inside a function or block; the mapper copies only top-level declarations, so declare ${reference.unresolved.length === 1 ? "it" : "them"} at the top level of the entry (or in a module the entry imports)`,
         watchedFiles: [entry],
       };
     }

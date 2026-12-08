@@ -202,13 +202,75 @@ runMain(cli, { globalArgs: (await import("@shared/args")).a as Mode });
     expect(commonjs).toContain(`import("${posix(dir)}/src/esm.js")`);
   });
 
-  it("reports an entry that is missing or passes no globalArgs", async () => {
+  it("reports an entry that cannot be read, has no runMain call, or hides globalArgs and deps", async () => {
     const dir = project();
     expect((await load(dir, "missing.ts")).problem).toMatch(/cannot be read/);
-    write(dir, "src/main.ts", `import { runMain } from "politty";\nrunMain(cli);\n`);
-    expect((await load(dir)).problem).toMatch(
-      /no runMain\(command, \{ globalArgs \}\) call whose globalArgs the mapper can read.*no spread, computed key, or method or accessor named globalArgs after it/s,
+    write(dir, "src/main.ts", `const x = 1;\n`);
+    expect((await load(dir)).problem).toMatch(/has no runMain call.*"entry" option/s);
+    write(
+      dir,
+      "src/main.ts",
+      `import { runMain } from "politty";\nrunMain(cli, { deps, ...rest });\n`,
     );
+    expect((await load(dir)).problem).toMatch(
+      /has a runMain call whose globalArgs or deps the mapper cannot read.*no spread, computed key, or method or accessor named globalArgs or deps after it/s,
+    );
+  });
+
+  it("leaves a runMain call that sets neither globalArgs nor deps alone: there is nothing to derive", async () => {
+    const dir = project();
+    const entry = write(dir, "src/main.ts", `import { runMain } from "politty";\nrunMain(cli);\n`);
+    expect(await load(dir)).toEqual({
+      text: "export {};\n",
+      problem: undefined,
+      watchedFiles: [entry],
+    });
+  });
+
+  it("augments Deps with the type of the deps the entry passes to runMain", async () => {
+    const dir = project();
+    write(
+      dir,
+      "src/main.ts",
+      `import { runMain } from "politty";
+import { realDeps } from "./deps.js";
+runMain(cli, { deps: realDeps });
+`,
+    );
+    write(dir, "src/deps.ts", "export const realDeps = { now: () => 0 };\n");
+    const { text, problem } = await load(dir);
+    expect(problem).toBeUndefined();
+    expect(text).toContain(`import { realDeps } from "${posix(dir)}/src/deps.js";
+const __polittyDeps = realDeps;
+`);
+    expect(text).toContain("type __PolittyExtendable<T>");
+    expect(text).toContain(
+      "type __PolittyDepsOf<T> = [T] extends [object] ? __PolittyExtendable<T> : {};",
+    );
+    expect(text).toContain(`declare module "./index.js" {
+  interface Deps extends __PolittyDepsOf<typeof __polittyDeps> {}
+}`);
+    expect(text).not.toContain("GlobalArgs");
+  });
+
+  it("augments GlobalArgs and Deps from one runMain call, with the helpers once", async () => {
+    const dir = project();
+    write(
+      dir,
+      "src/main.ts",
+      `import { z } from "zod";
+import { runMain } from "politty";
+import { realDeps } from "./deps.js";
+runMain(cli, { globalArgs: z.object({}), deps: realDeps });
+`,
+    );
+    write(dir, "src/deps.ts", "export const realDeps = {};\n");
+    const { text } = await load(dir);
+    expect(text).toContain(`declare module "./index.js" {
+  interface GlobalArgs extends __PolittyGlobalArgs {}
+  interface Deps extends __PolittyDepsOf<typeof __polittyDeps> {}
+}`);
+    expect(text.split("type __PolittyExtendable<T>")).toHaveLength(2);
   });
 
   it("names the entry and the declarations globalArgs takes from inside a function", async () => {
@@ -228,6 +290,23 @@ async function main() {
     expect(problem).toContain(entry);
     expect(problem).toMatch(
       /uses `schema`, which is declared inside a function or block.*top level of the entry/s,
+    );
+  });
+
+  it("names the declarations deps takes from inside a function", async () => {
+    const dir = project();
+    write(
+      dir,
+      "src/main.ts",
+      `import { runMain } from "politty";
+async function main() {
+  const deps = createDeps();
+  await runMain(cli, { deps });
+}
+`,
+    );
+    expect((await load(dir)).problem).toMatch(
+      /passes a globalArgs or deps that uses `deps`, which is declared inside a function or block/,
     );
   });
 });

@@ -1237,7 +1237,7 @@ interface MainOptions<TDeps = never> {
    */
   compileCache?: boolean | string;
   /** Dependencies every command receives as `args.$deps`. See "Injecting Dependencies" in advanced-features.md. */
-  deps?: TDeps;
+  deps?: TDeps | undefined;
 }
 ```
 
@@ -1270,7 +1270,7 @@ interface RunCommandOptions<TDeps = never> {
   /** Same as `MainOptions.agentHelp` */
   agentHelp?: MainOptions["agentHelp"];
   /** Dependencies the command receives as `args.$deps`. Never taken from the recorded CLI. */
-  deps?: TDeps;
+  deps?: TDeps | undefined;
 }
 ```
 

@@ -264,7 +264,7 @@ runMain(cli, {
 
 ### Deriving `GlobalArgs` from `runMain` (content mapper)
 
-Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/zod-mini`) ships a TypeScript content mapper. It reads the `runMain(command, { globalArgs })` call in your CLI's entry module and augments `GlobalArgs` with the schema's output type, so every `defineCommand` sees the global options without `createDefineCommand` or a hand-written `declare module`. Enable it in `tsconfig.json` for the package you import from, and name the module that calls `runMain` with the `entry` option, relative to `tsconfig.json`:
+Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/zod-mini`) ships a TypeScript content mapper. It reads the `runMain(command, { globalArgs, deps })` call in your CLI's entry module and augments `GlobalArgs` with the schema's output type, and `Deps` with the type of `deps`, so every `defineCommand` sees the global options and `args.$deps` without `createDefineCommand` or a hand-written `declare module`. Either option alone is enough, and an entry that sets neither is left alone. Enable it in `tsconfig.json` for the package you import from, and name the module that calls `runMain` with the `entry` option, relative to `tsconfig.json`:
 
 ```jsonc
 {
@@ -281,10 +281,10 @@ The mapper reads the entry with the TypeScript 7.1 JavaScript API, from the `typ
 
 The mapper does not run your code. It parses the entry and copies what the type needs:
 
-- It looks for `runMain` imported from any module and called with an options object (inline, or a `const` declared at the top level of the entry) whose `globalArgs` property it can read. A `globalArgs` is not read when a later spread (`...rest`), computed key (`[key]: value`), or method or accessor named `globalArgs` may replace it: `runMain(cli, { globalArgs: schema, ...rest })` is skipped, while `runMain(cli, { ...rest, globalArgs: schema })` is read. A call it cannot read is skipped, not reported. When the entry calls `runMain` more than once, the first call it can read counts.
-- It copies the `globalArgs` expression, along with the top-level imports and declarations it references, into the `global-args.politty` file inside the politty package, and lets TypeScript infer the type there. Only top-level declarations are copied, so declare what `globalArgs` uses at the top level of the entry (or in a module it imports); a name declared inside the function that calls `runMain` is reported as a problem. When the schema's output is a union (`z.union`, `z.discriminatedUnion`, ...), `GlobalArgs` gets one object type in its place, since an interface cannot extend a union: keys every member has, and none marks optional, stay required, the others become optional, and each value is the union of the members' values, so `args` does not narrow by a discriminant. Imports of your project's files, however you write them (relative, `#` imports, tsconfig `paths`), are resolved with your compiler options and rewritten to absolute paths. Package imports such as `zod` are copied as written when they resolve to the same file from the politty package, and are otherwise rewritten to the absolute path of the file your entry resolves them to. Static imports resolve the way Node loads the entry (ESM or CommonJS, by its extension or its package's `type`), so `import` and `require` conditions of `#` imports and package `exports` pick the same target as in the entry.
+- It looks for `runMain` imported from any module and called with an options object (inline, or a `const` declared at the top level of the entry) whose `globalArgs` or `deps` property it can read. A property is not read when a later spread (`...rest`), computed key (`[key]: value`), or method or accessor of the same name may replace it: `runMain(cli, { deps: realDeps, ...rest })` cannot be read, while `runMain(cli, { ...rest, deps: realDeps })` is read. A call that sets neither (`runMain(cli)`) has nothing to derive and is left alone. A call whose options it cannot read is skipped when another call sets one, and reported otherwise. When the entry calls `runMain` more than once, the first call that sets one it can read counts.
+- It copies the `globalArgs` and `deps` expressions, along with the top-level imports and declarations they reference, into the `global-args.politty` file inside the politty package, and lets TypeScript infer the types there. Only top-level declarations are copied, so declare what they use at the top level of the entry (or in a module it imports); a name declared inside the function that calls `runMain` is reported as a problem. When the schema's output is a union (`z.union`, `z.discriminatedUnion`, ...), `GlobalArgs` gets one object type in its place, since an interface cannot extend a union: keys every member has, and none marks optional, stay required, the others become optional, and each value is the union of the members' values, so `args` does not narrow by a discriminant. `Deps` follows the same rule when `deps` is a union, and stays empty when `deps` is not an object type (`unknown`, a primitive), which an interface cannot extend. Imports of your project's files, however you write them (relative, `#` imports, tsconfig `paths`), are resolved with your compiler options and rewritten to absolute paths. Package imports such as `zod` are copied as written when they resolve to the same file from the politty package, and are otherwise rewritten to the absolute path of the file your entry resolves them to. Static imports resolve the way Node loads the entry (ESM or CommonJS, by its extension or its package's `type`), so `import` and `require` conditions of `#` imports and package `exports` pick the same target as in the entry.
 
-Problems the mapper finds (a missing `entry` option, no `typescript` or `tsrs` to read the entry with, an entry it cannot read, or an entry with no `runMain` call whose `globalArgs` it can read, or a `globalArgs` that uses a name declared inside a function; the message names the entry), and type errors in the copied code, are reported against `global-args.politty`.
+Problems the mapper finds (a missing `entry` option, no `typescript` or `tsrs` to read the entry with, an entry it cannot read, an entry with no `runMain` call, a `runMain` call whose `globalArgs` or `deps` it cannot read, or a `globalArgs` or `deps` that uses a name declared inside a function; the message names the entry), and type errors in the copied code, are reported against `global-args.politty`.
 
 ## Injecting Dependencies
 
@@ -320,12 +320,28 @@ runMain(defineAppCommand({ name: "my-app", subCommands: { show } }), {
 
 `args.$deps` is `undefined` when no `deps` is given, and its type says so, like the other `$` helpers. It is non-enumerable like `$agent`, so a spread copy of `args` (`{ ...args }`) does not carry it.
 
+politty hands `deps` over as it is and never reads it, so a dependency can be loaded when a command first uses it. A getter runs only when a command reads `args.$deps.client`, and a function can import its module on the first call:
+
+```typescript
+let client: Promise<typeof import("./client.js")> | undefined;
+
+runMain(cli, {
+  deps: {
+    // ./client.js loads when a command first calls this, not at startup
+    fetchUser: async (id: string) => (await (client ??= import("./client.js"))).fetchUser(id),
+  },
+});
+```
+
+Import the module that builds the real dependencies with `import()` (or inside a getter) rather than a static `import`, which runs when the entry loads.
+
 ### Typing `args.$deps`
 
 - **`createDefineCommand<G, D>()`** binds `D` as the type of `args.$deps`, as in the example above. Its first type argument is the global args type; with the [content mapper](#deriving-globalargs-from-runmain-content-mapper), pass `GlobalArgs` there to keep the derived global options.
-- **Declaration merging** extends the `Deps` interface for every `defineCommand`: `declare module "politty" { interface Deps { fetchUser: (id: string) => Promise<{ name: string }> } }`. The content mapper does not derive `Deps` from the `runMain` call.
+- **Declaration merging** extends the `Deps` interface for every `defineCommand`: `declare module "politty" { interface Deps { fetchUser: (id: string) => Promise<{ name: string }> } }`.
+- **The content mapper (TypeScript 7.1+)** derives `Deps` from the `deps` in the `runMain` call, so commands use plain `defineCommand` and nothing restates the type. See [Deriving `GlobalArgs` from `runMain`](#deriving-globalargs-from-runmain-content-mapper).
 
-`runMain` and `runCommand` check `deps` against the `args.$deps` type of the command they are given. Define the root command with the same factory as its subcommands (or extend `Deps`): a root from plain `defineCommand` takes any `deps`. A subcommand's `args.$deps` type is not compared with the root's, and a call that names its result type (`runCommand<R>(...)`) skips the check.
+`runMain` and `runCommand` check `deps` against the `args.$deps` type of the command they are given. A command is also checked when its parent is defined: the parent's `args.$deps` type must be assignable to the one each subcommand needs, or `subCommands` is a type error that names both (`SubCommandNeedsDeps<{ now: () => number }, Deps>`: the subcommand needs `{ now }`, the parent declares `Deps`). Define the root command with the same factory as its subcommands, extend `Deps`, or let the content mapper derive it. A subcommand from plain `defineCommand` fits any parent. A call that names its result type (`runCommand<R>(...)`) and a command typed `AnyCommand` skip the check.
 
 ## AI Coding Agents
 
