@@ -5,7 +5,7 @@ export const RECORDED_CLI_KEY = "politty.recordedCli";
 
 export interface RecordedCli {
   command: AnyCommand;
-  options: MainOptions;
+  options: MainOptions<unknown>;
 }
 
 interface RecordedCliSlot {
@@ -27,7 +27,7 @@ export function isRecordingCli(): boolean {
   return slot().capturing === true;
 }
 
-export function recordCli(command: AnyCommand, options: MainOptions): void {
+export function recordCli(command: AnyCommand, options: MainOptions<unknown>): void {
   const current = slot();
   current.recorded = { command, options };
   current.onRecord?.();

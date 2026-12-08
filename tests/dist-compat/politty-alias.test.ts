@@ -91,7 +91,7 @@ describe("politty alias bin", () => {
   });
 });
 
-describe('declare module "politty" GlobalArgs augmentation', () => {
+describe('declare module "politty" GlobalArgs and Deps augmentation', () => {
   function tsgo(fixture: string): { status: number } {
     // execSync (shell) is deliberate: pnpm is a .cmd shim on Windows, which
     // Node refuses to execFileSync without a shell. `fixture` is one of the
@@ -105,7 +105,7 @@ describe('declare module "politty" GlobalArgs augmentation', () => {
     }
   }
 
-  it("merges through the alias dist d.ts", () => {
+  it("merges GlobalArgs and Deps through the alias dist d.ts", () => {
     expect(tsgo("global-args-merge").status).toBe(0);
   });
 

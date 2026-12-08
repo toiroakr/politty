@@ -1585,6 +1585,19 @@ describe("runMain displayErrors", () => {
   });
 });
 
+describe("runMain deps", () => {
+  it("passes deps to run as args.$deps", async () => {
+    using _argv = useArgv(["node", "test"]);
+    using _exitSpy = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const runFn = vi.fn();
+    const deps = { now: () => 1 };
+
+    await runMain(defineCommand({ name: "test", run: runFn }), { deps });
+
+    expect(runFn.mock.calls[0]?.[0].$deps).toBe(deps);
+  });
+});
+
 describe("runMain internal subcommand bypass", () => {
   it("skips user setup/cleanup/prompt for `__`-prefixed registered subcommands", async () => {
     using _argv = useArgv(["node", "test", "__internal"]);

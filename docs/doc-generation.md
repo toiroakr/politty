@@ -349,10 +349,11 @@ await assertDocMatch({
 
 ### `ExampleConfig`
 
-| Property  | Type                          | Description                               |
-| --------- | ----------------------------- | ----------------------------------------- |
-| `mock`    | `() => void \| Promise<void>` | Mock setup function called before example |
-| `cleanup` | `() => void \| Promise<void>` | Cleanup function called after example     |
+| Property  | Type                          | Description                                                                                                      |
+| --------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `mock`    | `() => void \| Promise<void>` | Mock setup function called before example                                                                        |
+| `cleanup` | `() => void \| Promise<void>` | Cleanup function called after example                                                                            |
+| `deps`    | `unknown`                     | Passed to the commands as `args.$deps` ([Injecting Dependencies](./advanced-features.md#injecting-dependencies)) |
 
 - Examples for command paths specified in `examples` are executed
 - Each command processes in order: `mock` → execute examples → `cleanup`
