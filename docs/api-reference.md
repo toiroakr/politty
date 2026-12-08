@@ -114,10 +114,10 @@ async function runMain<TCommand extends Command>(
 
 #### Parameters
 
-| Name      | Type          | Description                  |
-| --------- | ------------- | ---------------------------- |
-| `command` | `Command`     | Command to execute           |
-| `options` | `MainOptions` | Execution options (optional) |
+| Name      | Type                            | Description                  |
+| --------- | ------------------------------- | ---------------------------- |
+| `command` | `Command`                       | Command to execute           |
+| `options` | `MainOptions<DepsOf<TCommand>>` | Execution options (optional) |
 
 #### Return Value
 
@@ -161,11 +161,11 @@ async function runCommand<TResult, TCommand extends Command>(
 
 #### Parameters
 
-| Name      | Type                | Description                  |
-| --------- | ------------------- | ---------------------------- |
-| `command` | `Command`           | Command to execute           |
-| `argv`    | `string[]`          | Command-line arguments       |
-| `options` | `RunCommandOptions` | Execution options (optional) |
+| Name      | Type                                  | Description                  |
+| --------- | ------------------------------------- | ---------------------------- |
+| `command` | `Command`                             | Command to execute           |
+| `argv`    | `string[]`                            | Command-line arguments       |
+| `options` | `RunCommandOptions<DepsOf<TCommand>>` | Execution options (optional) |
 
 #### Return Value
 
