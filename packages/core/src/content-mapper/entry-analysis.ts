@@ -456,12 +456,15 @@ function searchRunMain(reader: EntryReader): Search {
           alias === UNDEFINED &&
           !reader.declarations.has(UNDEFINED) &&
           !scopes.some((scope) => scope.has(UNDEFINED));
+        const spreadsArguments = node.arguments.slice(0, 2).some((arg) => ast.isSpreadElement(arg));
         const read = (name: string): OptionRead =>
-          !options || isGlobalUndefined
-            ? ABSENT
-            : shadowed
-              ? UNKNOWN
-              : optionOf(reader, options, name);
+          spreadsArguments
+            ? UNKNOWN
+            : !options || isGlobalUndefined
+              ? ABSENT
+              : shadowed
+                ? UNKNOWN
+                : optionOf(reader, options, name);
         const globalArgs = read(GLOBAL_ARGS);
         const deps = read(DEPS);
         if (globalArgs.state === "found" || deps.state === "found") {
