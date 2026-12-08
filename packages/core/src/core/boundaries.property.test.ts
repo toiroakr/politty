@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CompletionDirective } from "../completion/dynamic/candidate-generator.js";
 import { formatForShell } from "../completion/dynamic/shell-formatter.js";
@@ -8,6 +8,8 @@ import { parseArgv } from "../parser/argv-parser.js";
 import { getLongOptionName, resolveLongOption } from "../parser/long-option-resolver.js";
 import { createDualCaseProxy } from "./case-proxy.js";
 import { toCamelCase, toKebabCase } from "./schema-extractor.js";
+
+const hasBash = spawnSync("bash", ["--version"], { stdio: "ignore" }).status === 0;
 
 const word = fc
   .array(fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz"), { minLength: 2, maxLength: 10 })
@@ -78,38 +80,41 @@ describe("CLI boundary properties", () => {
     );
   });
 
-  it("quotes shell literals without executing expansions or changing Unicode", () => {
-    const value = fc
-      .array(
-        fc.constantFrom(
-          "a",
-          "'",
-          '"',
-          "\\",
-          "$HOME",
-          "$(printf unsafe)",
-          "`printf unsafe`",
-          "\n",
-          "\t",
-          "中",
-          "😀",
-        ),
-        { maxLength: 15 },
-      )
-      .map((parts) => parts.join(""));
-    fc.assert(
-      fc.property(value, (text) => {
-        for (const quote of [ansiC, shSingleQuote]) {
-          const output = execFileSync("bash", ["--noprofile", "--norc"], {
-            input: `printf '%s' ${quote(text)}`,
-            encoding: "utf8",
-          });
-          expect(output).toBe(text);
-        }
-      }),
-      { numRuns: 50 },
-    );
-  });
+  it.skipIf(!hasBash)(
+    "quotes shell literals without executing expansions or changing Unicode",
+    () => {
+      const value = fc
+        .array(
+          fc.constantFrom(
+            "a",
+            "'",
+            '"',
+            "\\",
+            "$HOME",
+            "$(printf unsafe)",
+            "`printf unsafe`",
+            "\n",
+            "\t",
+            "中",
+            "😀",
+          ),
+          { maxLength: 15 },
+        )
+        .map((parts) => parts.join(""));
+      fc.assert(
+        fc.property(value, (text) => {
+          for (const quote of [ansiC, shSingleQuote]) {
+            const output = execFileSync("bash", ["--noprofile", "--norc"], {
+              input: `printf '%s' ${quote(text)}`,
+              encoding: "utf8",
+            });
+            expect(output).toBe(text);
+          }
+        }),
+        { numRuns: 50 },
+      );
+    },
+  );
 
   it("filters bash candidates by prefix and preserves metadata as the last line", () => {
     fc.assert(
