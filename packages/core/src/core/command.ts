@@ -113,8 +113,8 @@ interface SubCommandNeedsDeps<TNeeds, TParentDeclares> {
  */
 type DepsFit<TChild, TParentDeps> = TChild extends () => Promise<infer TLoaded>
   ? DepsFitOf<TChild, TLoaded, TParentDeps>
-  : TChild extends LazyCommand<infer TMeta>
-    ? DepsFitOf<TChild, TMeta, TParentDeps>
+  : TChild extends LazyCommand<infer TMeta, infer TLoaded>
+    ? DepsFitOf<TChild, TMeta | TLoaded, TParentDeps>
     : DepsFitOf<TChild, TChild, TParentDeps>;
 
 type DepsFitOf<TChild, TCommand, TParentDeps> =

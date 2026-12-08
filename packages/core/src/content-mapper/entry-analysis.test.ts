@@ -343,12 +343,8 @@ runMain(cli, { globalArgs: schemaOf<Other>() });
       ),
     ).toBeUndefined();
     expect(
-      (
-        await referenced(
-          `import { runMain } from "politty";\nrunMain(cli, { [key]: b, globalArgs: a });`,
-        )
-      ).expression,
-    ).toBe("a");
+      await read(`import { runMain } from "politty";\nrunMain(cli, { [key]: b, globalArgs: a });`),
+    ).toBeUndefined();
   });
 
   it("ignores a globalArgs a later spread may override, and calls it cannot attribute to runMain", async () => {
@@ -408,6 +404,10 @@ describe.each(API_PACKAGES)("readEntryModule with %s", (packageName) => {
     expect((await reading(`${IMPORT}runMain(cli, { globalArgs: a, ...rest });`)).kind).toBe(
       "unreadable",
     );
+    expect((await reading(`${IMPORT}runMain(cli, { ...base, deps });`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, { ...base, globalArgs: a });`)).kind).toBe(
+      "unreadable",
+    );
     expect((await reading(`${IMPORT}runMain(cli, { [key]: b });`)).kind).toBe("unreadable");
     expect((await reading(`${IMPORT}runMain(cli, { get deps() { return d; } });`)).kind).toBe(
       "unreadable",
@@ -441,7 +441,6 @@ describe.each(API_PACKAGES)("readEntryModule with %s", (packageName) => {
       [`${IMPORT}runMain(cli, { deps: realDeps });`, "realDeps"],
       [`${IMPORT}const deps = realDeps;\nrunMain(cli, { deps });`, "deps"],
       [`${IMPORT}const options = { deps: createDeps() };\nrunMain(cli, options);`, "createDeps()"],
-      [`${IMPORT}runMain(cli, { ...base, deps: realDeps });`, "realDeps"],
     ] as const) {
       const result = await reading(source);
       if (result.kind !== "found") throw new Error(`${source} is ${result.kind}`);

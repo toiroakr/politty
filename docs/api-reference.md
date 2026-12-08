@@ -940,11 +940,15 @@ type SubCommandsRecord = Record<string, SubCommandValue>;
 type SubCommandValue = AnyCommand | (() => Promise<AnyCommand>) | LazyCommand;
 
 /** Carries synchronous metadata (for help/completion) alongside a deferred loader */
-interface LazyCommand {
+interface LazyCommand<
+  TMeta extends AnyCommand = AnyCommand,
+  TLoaded extends AnyCommand = AnyCommand,
+> {
   /** Internal brand used by the `isLazyCommand` type guard; set by `lazy()` */
   readonly __politty_lazy__: true;
-  readonly meta: AnyCommand;
-  readonly load: () => Promise<AnyCommand>;
+  readonly meta: TMeta;
+  /** `lazy(meta, load)` keeps the type `load` returns, so a parent can check its `$deps` too */
+  readonly load: () => Promise<TLoaded>;
 }
 ```
 

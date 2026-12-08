@@ -468,7 +468,8 @@ function searchRunMain(reader: EntryReader): Search {
                 : optionOf(reader, options, name);
         const globalArgs = read(GLOBAL_ARGS);
         const deps = read(DEPS);
-        if (globalArgs.state === "found" || deps.state === "found") {
+        const hidden = globalArgs.state === "unknown" || deps.state === "unknown";
+        if (!hidden && (globalArgs.state === "found" || deps.state === "found")) {
           search.found = {
             expression: globalArgs.state === "found" ? globalArgs.expression : undefined,
             deps: deps.state === "found" ? deps.expression : undefined,
@@ -476,7 +477,7 @@ function searchRunMain(reader: EntryReader): Search {
           };
           return;
         }
-        if (globalArgs.state === "unknown" || deps.state === "unknown") search.unreadable = true;
+        if (hidden) search.unreadable = true;
       }
     }
     const own = scopeOf(ast, node);

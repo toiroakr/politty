@@ -265,6 +265,35 @@ describe("subcommand $deps types", () => {
     defineApp({ name: "described-other", subCommands: { fs: lazy(fsChild, async () => fsChild) } });
   });
 
+  it("checks the command a lazy() loader returns, not only its metadata", () => {
+    // @ts-expect-error -- the metadata needs only Clock, but the loader returns fsChild, which needs Fs
+    defineApp({ name: "lazy-loader", subCommands: { fs: lazy(clockChild, async () => fsChild) } });
+    // @ts-expect-error -- a plain metadata command does not hide what the loader returns
+    defineApp({ name: "lazy-plain", subCommands: { fs: lazy(plainChild, async () => fsChild) } });
+    expect(
+      defineApp({
+        name: "lazy-ok",
+        subCommands: { clock: lazy(clockChild, async () => clockChild) },
+      }).name,
+    ).toBe("lazy-ok");
+    expect(
+      defineBoth({
+        name: "lazy-both",
+        subCommands: { fs: lazy(fsChild, async () => fsChild) },
+      }).name,
+    ).toBe("lazy-both");
+  });
+
+  it("checks each command a lazy() loader can return", () => {
+    const pick = (clock: boolean) => async () => (clock ? clockChild : fsChild);
+    // @ts-expect-error -- the loader may return fsChild, whose Fs the parent does not provide
+    defineApp({ name: "lazy-either", subCommands: { either: lazy(clockChild, pick(true)) } });
+    expect(
+      defineBoth({ name: "lazy-either-ok", subCommands: { either: lazy(clockChild, pick(true)) } })
+        .name,
+    ).toBe("lazy-either-ok");
+  });
+
   it("checks every command a lazy loader can return, not the union of their deps", () => {
     const pick = (clock: boolean) => async () => (clock ? clockChild : fsChild);
     // @ts-expect-error -- the loader may return fsChild, whose Fs the parent does not provide
