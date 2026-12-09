@@ -572,6 +572,189 @@ describe("runCommand", () => {
       expect(output).toContain("Output directory");
     });
 
+    describe("subcommands registered as loader functions", () => {
+      const deployCommand = () =>
+        defineCommand({
+          name: "deploy",
+          description: "Deploy the application",
+          aliases: ["d"],
+          args: z.object({
+            env: arg(z.string().default("prod"), { description: "Target environment" }),
+          }),
+        });
+
+      it("--help loads the direct subcommands, lists their descriptions, and omits aliases that routing cannot resolve", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: { deploy: async () => deployCommand() },
+        });
+
+        await runCommand(cmd, ["--help"]);
+
+        const output = console.getLogs()[0] ?? "";
+        expect(output).toContain("Deploy the application");
+        expect(output).not.toContain("deploy, d");
+        expect(output).not.toContain("--env");
+      });
+
+      it("--help does not load subcommands below the first level", async () => {
+        using console = spyOnConsoleLog();
+        const loadNested = vi.fn(async () => defineCommand({ name: "push" }));
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            image: async () =>
+              defineCommand({
+                name: "image",
+                description: "Images",
+                subCommands: { push: loadNested },
+              }),
+          },
+        });
+
+        await runCommand(cmd, ["--help"]);
+
+        expect(console.getLogs()[0]).toContain("Images");
+        expect(loadNested).not.toHaveBeenCalled();
+      });
+
+      it("--help-all loads every level and shows options", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            image: async () =>
+              defineCommand({
+                name: "image",
+                subCommands: { push: async () => deployCommand() },
+              }),
+          },
+        });
+
+        await runCommand(cmd, ["--help-all"]);
+
+        const output = console.getLogs()[0] ?? "";
+        expect(output).toContain("Deploy the application");
+        expect(output).toContain("--env");
+        expect(output).toContain("Target environment");
+      });
+
+      it("--help-json includes the loaded subcommands' data", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: { deploy: async () => deployCommand() },
+        });
+
+        await runCommand(cmd, ["--help-json"]);
+
+        const data = JSON.parse(console.getLogs()[0] ?? "");
+        expect(data.subcommands[0].unresolved).toBeUndefined();
+        expect(data.subcommands[0].aliases).toBeUndefined();
+        expect(data.subcommands[0].data.description).toBe("Deploy the application");
+        expect(data.subcommands[0].data.options[0].name).toBe("env");
+      });
+
+      it("keeps listing a subcommand whose loader throws, by name only", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            broken: async () => {
+              throw new Error("boom");
+            },
+          },
+        });
+
+        await runCommand(cmd, ["--help"]);
+
+        expect(console.getLogs()[0]).toContain("broken");
+      });
+
+      it("calls a loader registered under several parents only once", async () => {
+        using console = spyOnConsoleLog();
+        const shared = vi.fn(async () => defineCommand({ name: "push", description: "Push it" }));
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            push: shared,
+            image: async () => defineCommand({ name: "image", subCommands: { push: shared } }),
+            chart: async () => defineCommand({ name: "chart", subCommands: { push: shared } }),
+          },
+        });
+
+        await runCommand(cmd, ["--help-all"]);
+
+        expect(console.getLogs()[0]).toContain("Push it");
+        expect(shared).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps listing a subcommand whose loader throws synchronously, by name only", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            broken: () => {
+              throw new Error("boom");
+            },
+          },
+        });
+
+        const result = await runCommand(cmd, ["--help"]);
+
+        expect(result.success).toBe(true);
+        expect(console.getLogs()[0]).toContain("broken");
+      });
+
+      it("still prints help when a loader returns a command that contains the loader again", async () => {
+        const loop: AnyCommand = defineCommand({
+          name: "loop",
+          description: "Loops back",
+          subCommands: {},
+        });
+        // The bound stops a regression from looping forever. The loader fallback swallows what the
+        // bound throws, so the call counts asserted below are what fail the test
+        const load = vi.fn(async () => {
+          if (load.mock.calls.length > 20) throw new Error("loaded more than once");
+          return loop;
+        });
+        (loop.subCommands as Record<string, unknown>).self = load;
+        const cmd = defineCommand({ name: "cli", subCommands: { loop: load } });
+
+        for (const flag of ["--help", "--help-all"]) {
+          load.mockClear();
+          using console = spyOnConsoleLog();
+          const result = await runCommand(cmd, [flag]);
+          expect(result.success).toBe(true);
+          expect(console.getLogs()[0]).toContain("Loops back");
+          expect(load).toHaveBeenCalledTimes(1);
+        }
+
+        load.mockClear();
+        using console = spyOnConsoleLog();
+        await runCommand(cmd, ["--help-json"]);
+        expect(load).toHaveBeenCalledTimes(1);
+        const data = JSON.parse(console.getLogs()[0] ?? "");
+        expect(data.subcommands[0].data.description).toBe("Loops back");
+        expect(data.subcommands[0].data.subcommands[0]).toEqual({ name: "self", unresolved: true });
+      });
+
+      it("does not call loaders of hidden subcommands", async () => {
+        using console = spyOnConsoleLog();
+        const loadHidden = vi.fn(async () => defineCommand({ name: "secret" }));
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: { __secret: loadHidden },
+        });
+
+        await runCommand(cmd, ["--help"]);
+
+        expect(console.getLogs()[0]).not.toContain("secret");
+        expect(loadHidden).not.toHaveBeenCalled();
+      });
+    });
+
     it("should show subcommand help on subcmd --help", async () => {
       using console = spyOnConsoleLog();
 

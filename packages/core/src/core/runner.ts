@@ -13,6 +13,7 @@ import {
 } from "../executor/subcommand-router.js";
 import { resolveSubCommandMeta } from "../lazy.js";
 import { generateHelp, generateHelpData, type CommandContext } from "../output/help-generator.js";
+import { loadSubCommandsForHelp } from "../output/help-subcommand-loader.js";
 import { applyEnvFallbacks, parseArgs } from "../parser/arg-parser.js";
 import { getLongOptionName } from "../parser/long-option-resolver.js";
 import { findFirstPositional, findFirstPositionalIndex } from "../parser/subcommand-scanner.js";
@@ -874,14 +875,21 @@ async function runCommandInternal<TResult = unknown>(
 
       const agentHelp = resolveAgentHelp(options, context);
       if (parseResult.helpJsonRequested) {
-        const helpData = generateHelpData(command, { context, agentHelp });
+        const loadedSubCommands = await loadSubCommandsForHelp(command, "all");
+        const helpData = generateHelpData(command, { context, agentHelp, loadedSubCommands });
         logger.log(JSON.stringify(helpData));
       } else {
+        const showSubcommandOptions = parseResult.helpAllRequested || options.showSubcommandOptions;
+        const loadedSubCommands = await loadSubCommandsForHelp(
+          command,
+          showSubcommandOptions ? "all" : 1,
+        );
         const help = generateHelp(command, {
           showSubcommands: options.showSubcommands ?? true,
-          showSubcommandOptions: parseResult.helpAllRequested || options.showSubcommandOptions,
+          showSubcommandOptions,
           context,
           agentHelp,
+          loadedSubCommands,
         });
         logger.log(help);
       }
@@ -1170,6 +1178,7 @@ async function runCommandInternal<TResult = unknown>(
         showSubcommands: options.showSubcommands ?? true,
         context,
         agentHelp: resolveAgentHelp(options, context),
+        loadedSubCommands: await loadSubCommandsForHelp(command, 1),
       });
       logger.log(help);
       collector?.stop();

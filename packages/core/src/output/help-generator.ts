@@ -11,6 +11,7 @@ import {
 import { resolveSubCommandMeta } from "../lazy.js";
 import { formatPackageRequirements, getInstallCommand } from "../package-requirements.js";
 import type { AnyCommand, Example, SubCommandsRecord, SubCommandValue } from "../types.js";
+import type { LoadedSubCommands } from "./help-subcommand-loader.js";
 import { styles } from "./logger.js";
 import { renderMarkdown } from "./markdown-renderer.js";
 
@@ -68,6 +69,8 @@ export interface HelpOptions {
   context?: CommandContext | undefined;
   /** Agent-only guidance (Markdown) shown above everything else */
   agentHelp?: string | undefined;
+  /** What loader-function subcommands returned, so help can describe them (see `loadSubCommandsForHelp`) */
+  loadedSubCommands?: LoadedSubCommands | undefined;
 }
 
 /**
@@ -246,6 +249,18 @@ export interface HelpData {
  */
 function isVisibleSubcommand(name: string): boolean {
   return !name.startsWith("__");
+}
+
+/**
+ * Aliases of a command that a loader function returned are dropped: parsing and routing read
+ * aliases from synchronous metadata, which a loader function has none of, so `my-cli d` would
+ * not reach a command that help lists as `deploy, d`.
+ */
+function resolveHelpMeta(subCmd: SubCommandValue, loaded?: LoadedSubCommands): AnyCommand | null {
+  const meta = resolveSubCommandMeta(subCmd);
+  if (meta) return meta;
+  const loadedCommand = loaded?.get(subCmd);
+  return loadedCommand ? { ...loadedCommand, aliases: undefined } : null;
 }
 
 function getVisibleSubcommandEntries(
@@ -884,11 +899,13 @@ function renderSubcommandsWithOptions(
   subCommands: SubCommandsRecord,
   parentPath: string,
   baseIndent: number,
+  loaded: LoadedSubCommands | undefined,
+  ancestors: ReadonlySet<unknown>,
 ): string[] {
   const lines: string[] = [];
 
   for (const [name, subCmd] of getVisibleSubcommandEntries(subCommands)) {
-    const cmd = resolveSubCommandMeta(subCmd);
+    const cmd = resolveHelpMeta(subCmd, loaded);
     const fullPath = parentPath ? `${parentPath} ${name}` : name;
     const desc = [cmd?.description, formatPackageRequirements(cmd?.requiredPackages)]
       .filter(Boolean)
@@ -900,7 +917,9 @@ function renderSubcommandsWithOptions(
     // Add subcommand name with description (all subcommands at same indent level)
     lines.push(formatOption(styles.command(displayName), desc, baseIndent));
 
-    if (cmd) {
+    // A subcommand value already on the path back to the root is listed but not expanded, so a
+    // command that contains itself (directly or through a loader) cannot recurse without end
+    if (cmd && !ancestors.has(subCmd)) {
       // Add subcommand options (one level deeper than the subcommand itself)
       const optionLines = renderSubcommandOptionsCompact(cmd, baseIndent + 1);
       lines.push(...optionLines);
@@ -914,6 +933,8 @@ function renderSubcommandsWithOptions(
           visibleNestedSubCommands,
           fullPath,
           baseIndent,
+          loaded,
+          new Set([...ancestors, subCmd]),
         );
         lines.push(...nestedLines);
       }
@@ -1009,13 +1030,19 @@ export function generateHelp(command: AnyCommand, options: HelpOptions): string 
 
     if (options.showSubcommandOptions) {
       // Show subcommands with their options (recursive)
-      const subLines = renderSubcommandsWithOptions(visibleSubCommands, currentPath, 0);
+      const subLines = renderSubcommandsWithOptions(
+        visibleSubCommands,
+        currentPath,
+        0,
+        options.loadedSubCommands,
+        new Set<unknown>([command]),
+      );
       sections.push(`${styles.sectionHeader("Commands:")}\n${subLines.join("\n")}`);
     } else {
       // Show only subcommand names and descriptions
       const subLines: string[] = [];
       for (const [name, subCmd] of Object.entries(visibleSubCommands)) {
-        const cmd = resolveSubCommandMeta(subCmd);
+        const cmd = resolveHelpMeta(subCmd, options.loadedSubCommands);
         const desc = [cmd?.description, formatPackageRequirements(cmd?.requiredPackages)]
           .filter(Boolean)
           .join("\n");
@@ -1064,6 +1091,10 @@ export interface HelpDataOptions {
   context?: CommandContext | undefined;
   /** Agent-only guidance (raw Markdown) to include as {@link HelpData.agentHelp} */
   agentHelp?: string | undefined;
+  /** @internal The subcommand values on the path from the root, which end a self-containing tree */
+  ancestors?: ReadonlySet<unknown> | undefined;
+  /** What loader-function subcommands returned, so help can describe them (see `loadSubCommandsForHelp`) */
+  loadedSubCommands?: LoadedSubCommands | undefined;
 }
 
 /**
@@ -1237,9 +1268,10 @@ export function generateHelpData(command: AnyCommand, options: HelpDataOptions =
   if (command.subCommands) {
     const visibleSubCommands = getVisibleSubcommandEntries(command.subCommands);
     if (visibleSubCommands.length > 0) {
+      const ancestors = options.ancestors ?? new Set<unknown>([command]);
       subcommands = visibleSubCommands.map(([name, subCmd]) => {
-        const resolved = resolveSubCommandMeta(subCmd);
-        if (!resolved) {
+        const resolved = resolveHelpMeta(subCmd, options.loadedSubCommands);
+        if (!resolved || ancestors.has(subCmd)) {
           return { name, unresolved: true };
         }
         const subContext: CommandContext = {
@@ -1257,6 +1289,8 @@ export function generateHelpData(command: AnyCommand, options: HelpDataOptions =
           data: generateHelpData(resolved, {
             descriptions: options.descriptions,
             context: subContext,
+            loadedSubCommands: options.loadedSubCommands,
+            ancestors: new Set([...ancestors, subCmd]),
           }),
         };
       });
