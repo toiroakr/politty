@@ -1,6 +1,9 @@
 ---
 "@politty/zod": patch
 "@politty/valibot": patch
+"@politty/standard": patch
+"@politty/loculus": patch
+"@politty/zod-mini": patch
 "politty": patch
 ---
 
