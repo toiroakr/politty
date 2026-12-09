@@ -672,6 +672,24 @@ describe("runCommand", () => {
         expect(console.getLogs()[0]).toContain("broken");
       });
 
+      it("calls a loader registered under several parents only once", async () => {
+        using console = spyOnConsoleLog();
+        const shared = vi.fn(async () => defineCommand({ name: "push", description: "Push it" }));
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            push: shared,
+            image: async () => defineCommand({ name: "image", subCommands: { push: shared } }),
+            chart: async () => defineCommand({ name: "chart", subCommands: { push: shared } }),
+          },
+        });
+
+        await runCommand(cmd, ["--help-all"]);
+
+        expect(console.getLogs()[0]).toContain("Push it");
+        expect(shared).toHaveBeenCalledTimes(1);
+      });
+
       it("does not call loaders of hidden subcommands", async () => {
         using console = spyOnConsoleLog();
         const loadHidden = vi.fn(async () => defineCommand({ name: "secret" }));
