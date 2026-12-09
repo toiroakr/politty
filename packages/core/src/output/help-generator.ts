@@ -899,7 +899,8 @@ function renderSubcommandsWithOptions(
   subCommands: SubCommandsRecord,
   parentPath: string,
   baseIndent: number,
-  loaded?: LoadedSubCommands,
+  loaded: LoadedSubCommands | undefined,
+  ancestors: ReadonlySet<unknown>,
 ): string[] {
   const lines: string[] = [];
 
@@ -916,7 +917,9 @@ function renderSubcommandsWithOptions(
     // Add subcommand name with description (all subcommands at same indent level)
     lines.push(formatOption(styles.command(displayName), desc, baseIndent));
 
-    if (cmd) {
+    // A subcommand value already on the path back to the root is listed but not expanded, so a
+    // command that contains itself (directly or through a loader) cannot recurse without end
+    if (cmd && !ancestors.has(subCmd)) {
       // Add subcommand options (one level deeper than the subcommand itself)
       const optionLines = renderSubcommandOptionsCompact(cmd, baseIndent + 1);
       lines.push(...optionLines);
@@ -931,6 +934,7 @@ function renderSubcommandsWithOptions(
           fullPath,
           baseIndent,
           loaded,
+          new Set([...ancestors, subCmd]),
         );
         lines.push(...nestedLines);
       }
@@ -1031,6 +1035,7 @@ export function generateHelp(command: AnyCommand, options: HelpOptions): string 
         currentPath,
         0,
         options.loadedSubCommands,
+        new Set<unknown>([command]),
       );
       sections.push(`${styles.sectionHeader("Commands:")}\n${subLines.join("\n")}`);
     } else {
@@ -1086,6 +1091,8 @@ export interface HelpDataOptions {
   context?: CommandContext | undefined;
   /** Agent-only guidance (raw Markdown) to include as {@link HelpData.agentHelp} */
   agentHelp?: string | undefined;
+  /** @internal The subcommand values on the path from the root, which end a self-containing tree */
+  ancestors?: ReadonlySet<unknown> | undefined;
   /** What loader-function subcommands returned, so help can describe them (see `loadSubCommandsForHelp`) */
   loadedSubCommands?: LoadedSubCommands | undefined;
 }
@@ -1261,9 +1268,10 @@ export function generateHelpData(command: AnyCommand, options: HelpDataOptions =
   if (command.subCommands) {
     const visibleSubCommands = getVisibleSubcommandEntries(command.subCommands);
     if (visibleSubCommands.length > 0) {
+      const ancestors = options.ancestors ?? new Set<unknown>([command]);
       subcommands = visibleSubCommands.map(([name, subCmd]) => {
         const resolved = resolveHelpMeta(subCmd, options.loadedSubCommands);
-        if (!resolved) {
+        if (!resolved || ancestors.has(subCmd)) {
           return { name, unresolved: true };
         }
         const subContext: CommandContext = {
@@ -1282,6 +1290,7 @@ export function generateHelpData(command: AnyCommand, options: HelpDataOptions =
             descriptions: options.descriptions,
             context: subContext,
             loadedSubCommands: options.loadedSubCommands,
+            ancestors: new Set([...ancestors, subCmd]),
           }),
         };
       });
