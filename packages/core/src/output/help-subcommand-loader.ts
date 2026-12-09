@@ -54,7 +54,8 @@ async function resolveChild(
 
   let pending = state.pending.get(subCmd);
   if (!pending) {
-    pending = subCmd().then(
+    // An async wrapper turns a synchronous throw of a non-async loader into a rejection
+    pending = (async () => subCmd())().then(
       (child) => {
         state.loaded.set(subCmd, child);
         return child;

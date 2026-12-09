@@ -6,7 +6,11 @@ import { loadSubCommandsForHelp } from "./help-subcommand-loader.js";
 describe("loadSubCommandsForHelp", () => {
   it("stops when a loader returns a command that contains the loader again", async () => {
     const loop: AnyCommand = defineCommand({ name: "loop", subCommands: {} });
-    const load = vi.fn(async () => loop);
+    // Throws past a bound so a regression fails the count below instead of recursing forever
+    const load = vi.fn(async () => {
+      if (load.mock.calls.length > 20) throw new Error("loaded more than once");
+      return loop;
+    });
     (loop.subCommands as Record<string, unknown>).self = load;
     const root = defineCommand({ name: "cli", subCommands: { loop: load } });
 

@@ -690,6 +690,23 @@ describe("runCommand", () => {
         expect(shared).toHaveBeenCalledTimes(1);
       });
 
+      it("keeps listing a subcommand whose loader throws synchronously, by name only", async () => {
+        using console = spyOnConsoleLog();
+        const cmd = defineCommand({
+          name: "cli",
+          subCommands: {
+            broken: () => {
+              throw new Error("boom");
+            },
+          },
+        });
+
+        const result = await runCommand(cmd, ["--help"]);
+
+        expect(result.success).toBe(true);
+        expect(console.getLogs()[0]).toContain("broken");
+      });
+
       it("does not call loaders of hidden subcommands", async () => {
         using console = spyOnConsoleLog();
         const loadHidden = vi.fn(async () => defineCommand({ name: "secret" }));
