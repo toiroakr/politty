@@ -581,6 +581,8 @@ mycli __complete --shell bash -- build --format ""
 mycli __complete --shell bash -- test ""
 ```
 
+Dynamic completion omits candidate values containing line breaks, tabs, or NUL, because the shell protocol cannot represent them. These characters in descriptions become spaces. File extension and matcher metadata containing these characters or commas is omitted.
+
 The output format is one candidate per line, with the last line being a directive (`:N`). Common directives:
 
 - `:4` — Filter candidates by the prefix the user has typed
