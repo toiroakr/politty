@@ -16,21 +16,23 @@ export function createDualCaseProxy<T extends Record<string, unknown>>(
   return new Proxy(obj, {
     get(target, prop, receiver) {
       if (typeof prop === "string") {
-        if (prop in target) return Reflect.get(target, prop, receiver);
+        if (Object.hasOwn(target, prop)) return Reflect.get(target, prop, receiver);
         const camel = toCamelCase(prop);
-        if (camel !== prop && camel in target) return Reflect.get(target, camel, receiver);
+        if (camel !== prop && Object.hasOwn(target, camel))
+          return Reflect.get(target, camel, receiver);
         const kebab = toKebabCase(prop);
-        if (kebab !== prop && kebab in target) return Reflect.get(target, kebab, receiver);
+        if (kebab !== prop && Object.hasOwn(target, kebab))
+          return Reflect.get(target, kebab, receiver);
       }
       return Reflect.get(target, prop, receiver);
     },
     has(target, prop) {
       if (typeof prop === "string") {
-        if (prop in target) return true;
+        if (Object.hasOwn(target, prop)) return true;
         const camel = toCamelCase(prop);
-        if (camel !== prop && camel in target) return true;
+        if (camel !== prop && Object.hasOwn(target, camel)) return true;
         const kebab = toKebabCase(prop);
-        if (kebab !== prop && kebab in target) return true;
+        if (kebab !== prop && Object.hasOwn(target, kebab)) return true;
       }
       return Reflect.has(target, prop);
     },

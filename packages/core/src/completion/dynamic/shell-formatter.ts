@@ -26,6 +26,21 @@ export interface ShellFormatOptions {
  * @returns Shell-ready output string (lines separated by newline, last line is :directive)
  */
 export function formatForShell(result: CandidateResult, options: ShellFormatOptions): string {
+  const delimiters = /[\r\n\t\0]/;
+  result = {
+    ...result,
+    fileExtensions: result.fileExtensions?.filter((value) => !/[\r\n\t\0,]/.test(value)),
+    fileMatchers: result.fileMatchers?.filter((value) => !/[\r\n\t\0,]/.test(value)),
+    candidates: result.candidates
+      .filter((candidate) => !delimiters.test(candidate.value))
+      .map((candidate) => ({
+        ...candidate,
+        description: candidate.description?.replace(/[\r\n\t\0]/g, " "),
+      })),
+  };
+  if (options.inlinePrefix && delimiters.test(options.inlinePrefix)) {
+    result = { ...result, candidates: [] };
+  }
   switch (options.shell) {
     case "bash":
       return formatForBash(result, options);

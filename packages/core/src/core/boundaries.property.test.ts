@@ -41,7 +41,13 @@ describe("CLI boundary properties", () => {
           expect(JSON.stringify(proxy)).toBe(JSON.stringify(original));
         }
       }),
-      { numRuns: 300 },
+      {
+        numRuns: 300,
+        examples: [
+          [["to", "string"], "expected"],
+          [["has", "own", "property"], false],
+        ],
+      },
     );
   });
 
@@ -159,4 +165,54 @@ describe("CLI boundary properties", () => {
       { numRuns: 300 },
     );
   });
+});
+
+it("keeps completion records isolated from values and descriptions with delimiters", () => {
+  const fragment = fc
+    .array(fc.constantFrom("a", "中", "\n", "\r", "\t", "\0"), { maxLength: 15 })
+    .map((parts) => parts.join(""));
+  fc.assert(
+    fc.property(fragment, fragment, (value, description) => {
+      for (const shell of ["bash", "zsh", "fish"] as const) {
+        const output = formatForShell(
+          {
+            candidates: [
+              { value, description },
+              { value: "safe", description: "first\nsecond\tthird" },
+            ],
+            directive: 0,
+          },
+          { shell, currentWord: "" },
+        ).split("\n");
+        expect(output.pop()).toBe(":0");
+        const accepted = !["\n", "\r", "\t", "\0"].some((char) => value.includes(char));
+        expect(output.length).toBe(accepted ? 2 : 1);
+        if (shell === "fish") expect(output.at(-1)).toBe("safe\tfirst second third");
+        if (shell === "zsh") expect(output.at(-1)).toBe("safe:first second third");
+        if (shell === "bash") expect(output.at(-1)).toBe("safe");
+      }
+    }),
+    {
+      numRuns: 100,
+      examples: [
+        ["bad\n:8", "desc"],
+        ["bad\tvalue", "desc"],
+      ],
+    },
+  );
+});
+
+it("keeps completion metadata on the directive line", () => {
+  for (const shell of ["bash", "zsh", "fish"] as const) {
+    const output = formatForShell(
+      {
+        candidates: [{ value: "safe" }],
+        directive: 0,
+        fileExtensions: ["ts", "bad\n:8", "bad,js"],
+        fileMatchers: ["*.json", "bad\t@ext:js"],
+      },
+      { shell, currentWord: "" },
+    );
+    expect(output).toBe("safe\n:0\t@ext:ts\t@matcher:*.json");
+  }
 });

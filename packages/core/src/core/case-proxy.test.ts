@@ -59,3 +59,15 @@ describe("createDualCaseProxy", () => {
     expect((obj as Record<symbol, unknown>)[sym]).toBe("sym-value");
   });
 });
+
+it("prefers own case aliases over inherited properties", () => {
+  const obj = createDualCaseProxy({ "to-string": "expected", "has-own-property": false });
+  expect(obj.toString).toBe("expected");
+  expect(obj.hasOwnProperty).toBe(false);
+  const explicit = createDualCaseProxy({ "to-string": "alias", toString: "own" });
+  expect(explicit.toString).toBe("own");
+  const empty = createDualCaseProxy({ value: 1 }) as Record<string, unknown>;
+  expect(empty.toString).toBe(Object.prototype.toString);
+  expect(empty["to-string"]).toBeUndefined();
+  expect("to-string" in empty).toBe(false);
+});
