@@ -713,7 +713,8 @@ describe("runCommand", () => {
           description: "Loops back",
           subCommands: {},
         });
-        // Throws past a bound so a regression fails here instead of recursing forever
+        // The bound stops a regression from looping forever. The loader fallback swallows what the
+        // bound throws, so the call counts asserted below are what fail the test
         const load = vi.fn(async () => {
           if (load.mock.calls.length > 20) throw new Error("loaded more than once");
           return loop;
@@ -722,14 +723,18 @@ describe("runCommand", () => {
         const cmd = defineCommand({ name: "cli", subCommands: { loop: load } });
 
         for (const flag of ["--help", "--help-all"]) {
+          load.mockClear();
           using console = spyOnConsoleLog();
           const result = await runCommand(cmd, [flag]);
           expect(result.success).toBe(true);
           expect(console.getLogs()[0]).toContain("Loops back");
+          expect(load).toHaveBeenCalledTimes(1);
         }
 
+        load.mockClear();
         using console = spyOnConsoleLog();
         await runCommand(cmd, ["--help-json"]);
+        expect(load).toHaveBeenCalledTimes(1);
         const data = JSON.parse(console.getLogs()[0] ?? "");
         expect(data.subcommands[0].data.description).toBe("Loops back");
         expect(data.subcommands[0].data.subcommands[0]).toEqual({ name: "self", unresolved: true });
