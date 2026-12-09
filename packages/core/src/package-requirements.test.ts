@@ -444,7 +444,7 @@ describe("package loading", () => {
             defineCommand({ name: "studio", requiredPackages: [requirement] }),
             async () => {
               loads++;
-              return loadPackage(requirement);
+              return loadPackage<AnyCommand>(requirement);
             },
           ),
         },
@@ -539,7 +539,7 @@ describe("nested lazy requirements", () => {
           }),
           async () => {
             loads++;
-            return loadPackage(requirement);
+            return loadPackage<AnyCommand>(requirement);
           },
         ),
       },

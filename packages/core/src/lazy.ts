@@ -15,10 +15,13 @@ const LAZY_BRAND = "__politty_lazy__" as const;
  * static analysis (completion, help) while deferring full module
  * loading to execution time.
  */
-export interface LazyCommand<T extends AnyCommand = AnyCommand> {
+export interface LazyCommand<
+  T extends AnyCommand = AnyCommand,
+  TLoaded extends AnyCommand = AnyCommand,
+> {
   readonly __politty_lazy__: true;
   readonly meta: T;
-  readonly load: () => Promise<AnyCommand>;
+  readonly load: () => Promise<TLoaded>;
 }
 
 /**
@@ -58,10 +61,10 @@ export function isLazyCommand(value: unknown): value is LazyCommand {
  * });
  * ```
  */
-export function lazy<T extends AnyCommand>(
+export function lazy<T extends AnyCommand, TLoaded extends AnyCommand = AnyCommand>(
   meta: T,
-  load: () => Promise<AnyCommand>,
-): LazyCommand<T> {
+  load: () => Promise<TLoaded>,
+): LazyCommand<T, TLoaded> {
   return {
     [LAZY_BRAND]: true as const,
     meta,

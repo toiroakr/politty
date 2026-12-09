@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { API_PACKAGES, closeCorsa, loadCorsa } from "./corsa.js";
-import { readGlobalArgs, type CodeFragment } from "./entry-analysis.js";
+import { readEntryModule, readGlobalArgs, type CodeFragment } from "./entry-analysis.js";
 
 const render = (code: CodeFragment): string =>
   code
@@ -27,7 +27,7 @@ describe.each(API_PACKAGES)("readGlobalArgs with %s", (packageName) => {
     const reference = await read(source);
     if (!reference) throw new Error("no globalArgs found");
     return {
-      expression: render(reference.expression),
+      expression: reference.expression && render(reference.expression),
       imports: reference.imports.map((binding) => binding.local).sort(),
       declarations: reference.declarations.map(render),
     };
@@ -343,12 +343,8 @@ runMain(cli, { globalArgs: schemaOf<Other>() });
       ),
     ).toBeUndefined();
     expect(
-      (
-        await referenced(
-          `import { runMain } from "politty";\nrunMain(cli, { [key]: b, globalArgs: a });`,
-        )
-      ).expression,
-    ).toBe("a");
+      await read(`import { runMain } from "politty";\nrunMain(cli, { [key]: b, globalArgs: a });`),
+    ).toBeUndefined();
   });
 
   it("ignores a globalArgs a later spread may override, and calls it cannot attribute to runMain", async () => {
@@ -366,5 +362,117 @@ runMain(cli, { globalArgs: schemaOf<Other>() });
         `import { runMain } from "politty";\nother.runMain(cli, { globalArgs: schema });\nrunMain(cli);`,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe.each(API_PACKAGES)("readEntryModule with %s", (packageName) => {
+  async function reading(source: string) {
+    const corsa = await loadCorsa(import.meta.dirname, packageName);
+    if (!corsa) throw new Error(`${packageName} is not installed`);
+    const lease = corsa.api.createSourceFile("/project/src/main.ts", source);
+    try {
+      return readEntryModule(corsa.ast, lease.sourceFile);
+    } finally {
+      lease.dispose();
+    }
+  }
+
+  const IMPORT = `import { runMain } from "politty";\n`;
+
+  it("reports a runMain call that sets neither globalArgs nor deps as nothing to derive", async () => {
+    expect((await reading(`${IMPORT}runMain(cli);`)).kind).toBe("empty");
+    expect((await reading(`${IMPORT}runMain(cli, {});`)).kind).toBe("empty");
+    expect((await reading(`${IMPORT}runMain(cli, undefined);`)).kind).toBe("empty");
+    expect((await reading(`${IMPORT}runMain(cli, { displayErrors: false });`)).kind).toBe("empty");
+    expect(
+      (await reading(`${IMPORT}const options = { debug: true };\nrunMain(cli, options);`)).kind,
+    ).toBe("empty");
+  });
+
+  it("reports an entry without a runMain call, or whose runMain it cannot attribute", async () => {
+    expect((await reading(`const x = 1;`)).kind).toBe("no-run-main");
+    expect((await reading(`runMain(cli, { deps });`)).kind).toBe("no-run-main");
+    expect(
+      (await reading(`import type { runMain } from "politty";\nrunMain(cli, { deps });`)).kind,
+    ).toBe("no-run-main");
+    expect((await reading(`${IMPORT}other.runMain(cli, { deps });`)).kind).toBe("no-run-main");
+  });
+
+  it("reports options that may hide globalArgs or deps as unreadable", async () => {
+    expect((await reading(`${IMPORT}runMain(cli, { ...rest });`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, { deps, ...rest });`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, { globalArgs: a, ...rest });`)).kind).toBe(
+      "unreadable",
+    );
+    expect((await reading(`${IMPORT}runMain(cli, { ...base, deps });`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, { ...base, globalArgs: a });`)).kind).toBe(
+      "unreadable",
+    );
+    expect((await reading(`${IMPORT}runMain(cli, { [key]: b });`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, { get deps() { return d; } });`)).kind).toBe(
+      "unreadable",
+    );
+    expect((await reading(`${IMPORT}runMain(cli, options);`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(...args);`)).kind).toBe("unreadable");
+    expect(
+      (
+        await reading(
+          `${IMPORT}import { options as undefined } from "./options.js";\nrunMain(cli, undefined);`,
+        )
+      ).kind,
+    ).toBe("unreadable");
+    expect((await reading(`${IMPORT}runMain(cli, ...rest);`)).kind).toBe("unreadable");
+    expect((await reading(`${IMPORT}function main(options) { runMain(cli, options); }`)).kind).toBe(
+      "unreadable",
+    );
+  });
+
+  it("counts the first call that sets globalArgs or deps, and skips an unreadable call before it", async () => {
+    const found = await reading(
+      `${IMPORT}runMain(cli, { ...rest });\nrunMain(cli, { deps: realDeps });`,
+    );
+    expect(found.kind).toBe("found");
+    const empty = await reading(`${IMPORT}runMain(cli, {});\nrunMain(cli, { ...rest });`);
+    expect(empty.kind).toBe("unreadable");
+  });
+
+  it("reads deps like globalArgs: inline, shorthand, and from an options object held in a variable", async () => {
+    for (const [source, expression] of [
+      [`${IMPORT}runMain(cli, { deps: realDeps });`, "realDeps"],
+      [`${IMPORT}const deps = realDeps;\nrunMain(cli, { deps });`, "deps"],
+      [`${IMPORT}const options = { deps: createDeps() };\nrunMain(cli, options);`, "createDeps()"],
+    ] as const) {
+      const result = await reading(source);
+      if (result.kind !== "found") throw new Error(`${source} is ${result.kind}`);
+      expect(result.reference.expression).toBeUndefined();
+      expect(result.reference.deps && render(result.reference.deps)).toBe(expression);
+    }
+  });
+
+  it("reads globalArgs and deps from the same call, and copies what both reference once", async () => {
+    const result = await reading(`import { z } from "zod";
+import { runMain } from "politty";
+import { realDeps } from "./deps";
+const schema = z.object({});
+runMain(cli, { globalArgs: schema, deps: realDeps });`);
+    if (result.kind !== "found") throw new Error(result.kind);
+    expect(render(result.reference.expression!)).toBe("schema");
+    expect(render(result.reference.deps!)).toBe("realDeps");
+    expect(result.reference.imports.map((binding) => binding.local).sort()).toEqual([
+      "realDeps",
+      "z",
+    ]);
+    expect(result.reference.declarations.map(render)).toEqual([
+      "export const schema = z.object({});",
+    ]);
+  });
+
+  it("returns the names deps takes from an enclosing function, which cannot be copied", async () => {
+    const result = await reading(`${IMPORT}function main() {
+  const deps = createDeps();
+  runMain(cli, { deps });
+}`);
+    if (result.kind !== "found") throw new Error(result.kind);
+    expect(result.reference.unresolved).toEqual(["deps"]);
   });
 });

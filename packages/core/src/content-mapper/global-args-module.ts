@@ -5,6 +5,7 @@ import type { CodeFragment, GlobalArgsReference, ImportBinding } from "./entry-a
 const AUGMENTED_MODULE = "./index.js";
 const SCHEMA_NAME = "__polittyGlobalArgsSchema";
 const TYPE_NAME = "__PolittyGlobalArgs";
+const DEPS_NAME = "__polittyDeps";
 /**
  * Type helpers that turn the schema output into a type an interface can
  * extend. A union output (a schema built with `z.union`, `z.discriminatedUnion`,
@@ -21,6 +22,14 @@ const EXTENDABLE_HELPERS = [
   "  ? { [K in Extract<__PolittyRequiredKeys<T>, PropertyKey>]: __PolittyValue<T, K> } & { [K in Exclude<__PolittyKeys<T>, __PolittyRequiredKeys<T>>]?: __PolittyValue<T, K> }",
   "  : T;",
 ];
+/**
+ * `Deps` is extended with the type of `deps` without `undefined` (a `deps` that may be absent
+ * still types `args.$deps?.x`), or with nothing when that is not an object type (`unknown`,
+ * `undefined` alone, a primitive), which an interface cannot extend. Written as a generic alias
+ * because TypeScript rejects the same conditional type written inline in the `extends` clause.
+ */
+const DEPS_HELPER =
+  "type __PolittyDepsOf<T> = [Exclude<T, undefined>] extends [never] ? {} : [Exclude<T, undefined>] extends [object] ? __PolittyExtendable<Exclude<T, undefined>> : {};";
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
 const DECLARATION_EXTENSION = /\.d(\.[^.]+)?\.([cm]?)ts$/;
 const SOURCE_EXTENSION = /\.([cm]?)tsx?$/;
@@ -117,10 +126,12 @@ function importStatements(
 
 /**
  * Build the module that augments `GlobalArgs` with the output type of the
- * `globalArgs` schema an entry passes to `runMain`. The schema expression is
+ * `globalArgs` schema an entry passes to `runMain`, and `Deps` with the type of
+ * its `deps`. A `deps` that is not an object type extends nothing, since an
+ * interface cannot extend it. The expressions are
  * copied along with the imports and declarations it references, so
  * TypeScript infers its type exactly as it does in the entry.
- * @param reference - What the entry passes as `globalArgs`
+ * @param reference - What the entry passes to `runMain` as `globalArgs` and as `deps`
  * @param entry - Absolute path of the entry module
  * @param entryFormat - How Node resolves the entry's static imports
  * @param generatedDir - Directory of the `.politty` file the module is served for
@@ -152,14 +163,22 @@ export function buildGlobalArgsModule(
           : JSON.stringify(rewrite(piece.specifier, piece.dynamic ? "esm" : entryFormat)),
       )
       .join("");
+  const { expression, deps } = reference;
   return [
     ...importStatements(reference.imports, (specifier) => rewrite(specifier)),
     ...reference.declarations.map(render),
-    `const ${SCHEMA_NAME} = ${render(reference.expression)};`,
+    ...(expression ? [`const ${SCHEMA_NAME} = ${render(expression)};`] : []),
+    ...(deps ? [`const ${DEPS_NAME} = ${render(deps)};`] : []),
     ...EXTENDABLE_HELPERS,
-    `type ${TYPE_NAME} = __PolittyExtendable<NonNullable<(typeof ${SCHEMA_NAME})["~standard"]["types"]>["output"]>;`,
+    ...(expression
+      ? [
+          `type ${TYPE_NAME} = __PolittyExtendable<NonNullable<(typeof ${SCHEMA_NAME})["~standard"]["types"]>["output"]>;`,
+        ]
+      : []),
+    ...(deps ? [DEPS_HELPER] : []),
     `declare module ${JSON.stringify(AUGMENTED_MODULE)} {`,
-    `  interface GlobalArgs extends ${TYPE_NAME} {}`,
+    ...(expression ? [`  interface GlobalArgs extends ${TYPE_NAME} {}`] : []),
+    ...(deps ? [`  interface Deps extends __PolittyDepsOf<typeof ${DEPS_NAME}> {}`] : []),
     "}",
     EMPTY_MODULE,
   ].join("\n");

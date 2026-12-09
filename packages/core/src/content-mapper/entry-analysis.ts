@@ -32,8 +32,10 @@ interface TopLevelDeclaration {
 }
 
 export interface GlobalArgsReference {
-  /** The `globalArgs` value */
-  expression: CodeFragment;
+  /** The `globalArgs` value, when the call sets one the mapper can read */
+  expression: CodeFragment | undefined;
+  /** The `deps` value, when the call sets one the mapper can read */
+  deps: CodeFragment | undefined;
   imports: ImportBinding[];
   /** Copied top-level declarations, in source order */
   declarations: CodeFragment[];
@@ -43,6 +45,9 @@ export interface GlobalArgsReference {
 
 const RUN_MAIN = "runMain";
 const GLOBAL_ARGS = "globalArgs";
+const DEPS = "deps";
+/** `runMain(cli, undefined)` uses the default options, as if the argument were left out. */
+const UNDEFINED = "undefined";
 const EXPORT_PREFIX = /^export\s+(default\s+)?/;
 
 function bindingNames(ast: AstModule, name: Ast.Node | undefined, into: string[] = []): string[] {
@@ -346,60 +351,83 @@ function unwrap(ast: AstModule, node: Ast.Expression): Ast.Expression {
 }
 
 /**
- * Whether a property the mapper cannot read may still set `globalArgs`: one
- * with a computed key, or a method or accessor named `globalArgs`.
+ * Whether a property the mapper cannot read may still set `name`: one with a
+ * computed key, or a method or accessor named `name`.
  */
-function mayDefineGlobalArgs(ast: AstModule, property: Ast.ObjectLiteralElementLike): boolean {
-  const name = (property as { name?: Ast.Node }).name;
-  if (!name) return false;
-  if (ast.isComputedPropertyName(name)) return true;
-  return (ast.isIdentifier(name) || ast.isStringLiteral(name)) && name.text === GLOBAL_ARGS;
+function mayDefine(ast: AstModule, property: Ast.ObjectLiteralElementLike, name: string): boolean {
+  const key = (property as { name?: Ast.Node }).name;
+  if (!key) return false;
+  if (ast.isComputedPropertyName(key)) return true;
+  return (ast.isIdentifier(key) || ast.isStringLiteral(key)) && key.text === name;
 }
 
-function globalArgsOfOptions(
+/**
+ * What an options object says about one option: its value, nothing at all, or
+ * something the mapper cannot tell (a later spread or computed key may set it,
+ * or the object itself is not in the entry).
+ */
+type OptionRead =
+  | { state: "found"; expression: Ast.Expression }
+  | { state: "absent" }
+  | { state: "unknown" };
+
+const ABSENT: OptionRead = { state: "absent" };
+const UNKNOWN: OptionRead = { state: "unknown" };
+
+function optionOf(
   reader: EntryReader,
   options: Ast.Expression,
+  name: string,
   followed = new Set<string>(),
-): Ast.Expression | undefined {
+): OptionRead {
   const { ast } = reader;
   const node = unwrap(ast, options);
   if (ast.isIdentifier(node)) {
-    if (followed.has(node.text)) return undefined;
+    if (followed.has(node.text)) return UNKNOWN;
     followed.add(node.text);
     const initializer = reader.declarations.get(node.text)?.at(-1)?.initializer;
-    return initializer && globalArgsOfOptions(reader, initializer, followed);
+    return initializer ? optionOf(reader, initializer, name, followed) : UNKNOWN;
   }
-  if (!ast.isObjectLiteralExpression(node)) return undefined;
-  let found: Ast.Expression | undefined;
+  if (!ast.isObjectLiteralExpression(node)) return UNKNOWN;
+  let read: OptionRead = ABSENT;
   for (const property of node.properties) {
     if (ast.isSpreadAssignment(property)) {
-      found = undefined;
+      read = UNKNOWN;
     } else if (
       ast.isShorthandPropertyAssignment(property) &&
       ast.isIdentifier(property.name) &&
-      property.name.text === GLOBAL_ARGS
+      property.name.text === name
     ) {
-      found = property.name;
+      read = { state: "found", expression: property.name };
     } else if (
       ast.isPropertyAssignment(property) &&
       (ast.isIdentifier(property.name) || ast.isStringLiteral(property.name)) &&
-      property.name.text === GLOBAL_ARGS
+      property.name.text === name
     ) {
-      found = property.initializer;
-    } else if (mayDefineGlobalArgs(ast, property)) {
-      found = undefined;
+      read = { state: "found", expression: property.initializer };
+    } else if (mayDefine(ast, property, name)) {
+      read = UNKNOWN;
     }
   }
-  return found;
+  return read;
 }
 
 interface FoundGlobalArgs {
-  expression: Ast.Expression;
+  expression: Ast.Expression | undefined;
+  deps: Ast.Expression | undefined;
   /** The scopes of the functions and blocks around the call, outermost first */
   scopes: Set<string>[];
 }
 
-function findGlobalArgs(reader: EntryReader): FoundGlobalArgs | undefined {
+interface Search {
+  /** The first `runMain` call that sets `globalArgs` or `deps` the mapper can read */
+  found: FoundGlobalArgs | undefined;
+  calledRunMain: boolean;
+  /** A `runMain` call whose options may set `globalArgs` or `deps` in a way the mapper cannot read */
+  unreadable: boolean;
+}
+
+function searchRunMain(reader: EntryReader): Search {
   const { ast } = reader;
   const names = new Set<string>();
   const namespaces = new Set<string>();
@@ -408,9 +436,9 @@ function findGlobalArgs(reader: EntryReader): FoundGlobalArgs | undefined {
     if (binding.imported === RUN_MAIN) names.add(binding.local);
     if (binding.imported === "*") namespaces.add(binding.local);
   }
-  let found: FoundGlobalArgs | undefined;
+  const search: Search = { found: undefined, calledRunMain: false, unreadable: false };
   const visit = (node: Ast.Node, scopes: Set<string>[]): void => {
-    if (found) return;
+    if (search.found) return;
     if (ast.isCallExpression(node)) {
       const callee = node.expression;
       const isRunMain =
@@ -419,13 +447,37 @@ function findGlobalArgs(reader: EntryReader): FoundGlobalArgs | undefined {
           ast.isIdentifier(callee.expression) &&
           namespaces.has(callee.expression.text) &&
           callee.name.text === RUN_MAIN);
-      const options = node.arguments[1] && unwrap(ast, node.arguments[1]);
-      const alias = options && ast.isIdentifier(options) ? options.text : undefined;
-      const shadowed = alias !== undefined && scopes.some((scope) => scope.has(alias));
-      const expression = isRunMain && options && !shadowed && globalArgsOfOptions(reader, options);
-      if (expression) {
-        found = { expression, scopes: alias === undefined ? scopes : [] };
-        return;
+      if (isRunMain) {
+        search.calledRunMain = true;
+        const options = node.arguments[1] && unwrap(ast, node.arguments[1]);
+        const alias = options && ast.isIdentifier(options) ? options.text : undefined;
+        const shadowed = alias !== undefined && scopes.some((scope) => scope.has(alias));
+        const isGlobalUndefined =
+          alias === UNDEFINED &&
+          !reader.declarations.has(UNDEFINED) &&
+          !reader.imports.has(UNDEFINED) &&
+          !scopes.some((scope) => scope.has(UNDEFINED));
+        const spreadsArguments = node.arguments.slice(0, 2).some((arg) => ast.isSpreadElement(arg));
+        const read = (name: string): OptionRead =>
+          spreadsArguments
+            ? UNKNOWN
+            : !options || isGlobalUndefined
+              ? ABSENT
+              : shadowed
+                ? UNKNOWN
+                : optionOf(reader, options, name);
+        const globalArgs = read(GLOBAL_ARGS);
+        const deps = read(DEPS);
+        const hidden = globalArgs.state === "unknown" || deps.state === "unknown";
+        if (!hidden && (globalArgs.state === "found" || deps.state === "found")) {
+          search.found = {
+            expression: globalArgs.state === "found" ? globalArgs.expression : undefined,
+            deps: deps.state === "found" ? deps.expression : undefined,
+            scopes: alias === undefined ? scopes : [],
+          };
+          return;
+        }
+        if (hidden) search.unreadable = true;
       }
     }
     const own = scopeOf(ast, node);
@@ -433,30 +485,39 @@ function findGlobalArgs(reader: EntryReader): FoundGlobalArgs | undefined {
     node.forEachChild((child) => visit(child, inner));
   };
   reader.sourceFile.forEachChild((child) => visit(child, []));
-  return found;
+  return search;
 }
 
+/** What an entry module says about the types the mapper derives from its `runMain` call */
+export type EntryReading =
+  | { kind: "found"; reference: GlobalArgsReference }
+  /** `runMain` is called, but sets neither `globalArgs` nor `deps`: nothing to derive */
+  | { kind: "empty" }
+  /** `runMain` is called with options that may set `globalArgs` or `deps` in a way the mapper cannot read */
+  | { kind: "unreadable" }
+  | { kind: "no-run-main" };
+
 /**
- * Find the `globalArgs` value of the first `runMain(command, options)` call in
- * an entry module whose `globalArgs` can be read, with the top-level imports and declarations it references,
- * followed transitively through those declarations.
+ * Find the `globalArgs` and `deps` values of the first `runMain(command, options)`
+ * call in an entry module that sets one the mapper can read, with the top-level
+ * imports and declarations they reference, followed transitively through those declarations.
  * @param ast - The `typescript/ast` (or `tsrs/ast`) module the source file was parsed with
  * @param sourceFile - The parsed entry module
- * @returns undefined when the entry passes no `globalArgs` to `runMain` that can be read
  */
-export function readGlobalArgs(
-  ast: AstModule,
-  sourceFile: Ast.SourceFile,
-): GlobalArgsReference | undefined {
+export function readEntryModule(ast: AstModule, sourceFile: Ast.SourceFile): EntryReading {
   const reader = new EntryReader(ast, sourceFile);
-  const found = findGlobalArgs(reader);
-  if (!found) return undefined;
-  const { expression, scopes } = found;
+  const { found, calledRunMain, unreadable } = searchRunMain(reader);
+  if (!found) {
+    if (unreadable) return { kind: "unreadable" };
+    return { kind: calledRunMain ? "empty" : "no-run-main" };
+  }
+  const { expression, deps, scopes } = found;
+  const roots = [expression, deps].filter((root): root is Ast.Expression => root !== undefined);
 
   const imports = new Set<string>();
   const declarations = new Set<TopLevelDeclaration>();
   const visited = new Set<string>();
-  const used = [...freeNames(ast, [expression])];
+  const used = [...freeNames(ast, roots)];
   const unresolved = used.filter((name) => scopes.some((scope) => scope.has(name))).sort();
   const pending = used.filter((name) => !unresolved.includes(name));
   while (pending.length > 0) {
@@ -474,9 +535,26 @@ export function readGlobalArgs(
     }
   }
   return {
-    expression: reader.code(expression),
-    imports: [...reader.imports.values()].filter((binding) => imports.has(binding.local)),
-    declarations: [...declarations].sort((a, b) => a.start - b.start).map(({ code }) => code),
-    unresolved,
+    kind: "found",
+    reference: {
+      expression: expression && reader.code(expression),
+      deps: deps && reader.code(deps),
+      imports: [...reader.imports.values()].filter((binding) => imports.has(binding.local)),
+      declarations: [...declarations].sort((a, b) => a.start - b.start).map(({ code }) => code),
+      unresolved,
+    },
   };
+}
+
+/**
+ * Find the `globalArgs` and `deps` values of the first `runMain(command, options)` call
+ * of an entry module (see {@link readEntryModule}).
+ * @returns undefined when the entry passes neither to `runMain` in a way that can be read
+ */
+export function readGlobalArgs(
+  ast: AstModule,
+  sourceFile: Ast.SourceFile,
+): GlobalArgsReference | undefined {
+  const reading = readEntryModule(ast, sourceFile);
+  return reading.kind === "found" ? reading.reference : undefined;
 }

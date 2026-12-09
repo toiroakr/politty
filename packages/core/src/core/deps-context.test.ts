@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
+import { lazy } from "../lazy.js";
 import type { AnyCommand, Deps, DepsOf, MainOptions, RunCommandOptions } from "../types.js";
 import { arg } from "./arg-registry.js";
 import {
@@ -220,5 +221,96 @@ describe("$deps types", () => {
     expectTypeOf(wrapCommand).toBeFunction();
     expectTypeOf(wrapMain).toBeFunction();
     expectTypeOf(typeOnly).toBeFunction();
+  });
+});
+
+describe("subcommand $deps types", () => {
+  type Fs = { read: () => string };
+  const defineFs = createDefineCommand<{ verbose?: boolean }, Fs>();
+  const defineBoth = createDefineCommand<{ verbose?: boolean }, Clock & Fs>();
+  const clockChild = defineApp({ name: "clock", run: () => {} });
+  const fsChild = defineFs({ name: "fs", run: () => {} });
+  const plainChild = defineCommand({ name: "plain", run: () => {} });
+
+  it("accepts subcommands whose deps type the parent provides", () => {
+    expect(defineApp({ name: "same", subCommands: { clockChild } }).name).toBe("same");
+    expect(defineApp({ name: "plain-child", subCommands: { plainChild } }).name).toBe(
+      "plain-child",
+    );
+    expect(defineBoth({ name: "superset", subCommands: { clockChild, fsChild } }).name).toBe(
+      "superset",
+    );
+    expect(defineCommand({ name: "plain-plain", subCommands: { plainChild } }).name).toBe(
+      "plain-plain",
+    );
+    expect(
+      defineApp({
+        name: "lazy",
+        subCommands: {
+          loaded: async () => clockChild,
+          described: lazy(clockChild, async () => clockChild),
+        },
+      }).name,
+    ).toBe("lazy");
+  });
+
+  it("rejects a subcommand that needs deps the parent does not provide", () => {
+    // @ts-expect-error -- the parent declares no Clock, so a command that needs one gets undefined
+    defineCommand({ name: "plain-parent", subCommands: { clockChild } });
+    // @ts-expect-error -- the parent provides Clock, not Fs
+    defineApp({ name: "other-deps", subCommands: { fsChild } });
+    // @ts-expect-error -- the same check applies to a command loaded later
+    defineApp({ name: "lazy-other", subCommands: { fs: async () => fsChild } });
+    // @ts-expect-error -- and to the metadata a lazy command carries
+    defineApp({ name: "described-other", subCommands: { fs: lazy(fsChild, async () => fsChild) } });
+  });
+
+  it("checks the command a lazy() loader returns, not only its metadata", () => {
+    // @ts-expect-error -- the metadata needs only Clock, but the loader returns fsChild, which needs Fs
+    defineApp({ name: "lazy-loader", subCommands: { fs: lazy(clockChild, async () => fsChild) } });
+    // @ts-expect-error -- a plain metadata command does not hide what the loader returns
+    defineApp({ name: "lazy-plain", subCommands: { fs: lazy(plainChild, async () => fsChild) } });
+    expect(
+      defineApp({
+        name: "lazy-ok",
+        subCommands: { clock: lazy(clockChild, async () => clockChild) },
+      }).name,
+    ).toBe("lazy-ok");
+    expect(
+      defineBoth({
+        name: "lazy-both",
+        subCommands: { fs: lazy(fsChild, async () => fsChild) },
+      }).name,
+    ).toBe("lazy-both");
+  });
+
+  it("checks each command a lazy() loader can return", () => {
+    const pick = (clock: boolean) => async () => (clock ? clockChild : fsChild);
+    // @ts-expect-error -- the loader may return fsChild, whose Fs the parent does not provide
+    defineApp({ name: "lazy-either", subCommands: { either: lazy(clockChild, pick(true)) } });
+    expect(
+      defineBoth({ name: "lazy-either-ok", subCommands: { either: lazy(clockChild, pick(true)) } })
+        .name,
+    ).toBe("lazy-either-ok");
+  });
+
+  it("checks every command a lazy loader can return, not the union of their deps", () => {
+    const pick = (clock: boolean) => async () => (clock ? clockChild : fsChild);
+    // @ts-expect-error -- the loader may return fsChild, whose Fs the parent does not provide
+    defineApp({ name: "either", subCommands: { either: pick(true) } });
+    expect(defineBoth({ name: "either-ok", subCommands: { either: pick(true) } }).name).toBe(
+      "either-ok",
+    );
+  });
+
+  it("accepts a parent and a child that share an optional deps type", () => {
+    const defineOptional = createDefineCommand<{}, Clock | undefined>();
+    const child = defineOptional({ name: "child", run: () => {} });
+    expect(defineOptional({ name: "parent", subCommands: { child } }).name).toBe("parent");
+  });
+
+  it("keeps the deps type of the root command for runMain and runCommand", () => {
+    const cli = defineBoth({ name: "cli", subCommands: { clockChild, fsChild } });
+    expectTypeOf<DepsOf<typeof cli>>().toEqualTypeOf<Clock & Fs>();
   });
 });

@@ -1,12 +1,14 @@
 import type { InternalArgsSchema } from "../adapter/internal-args.js";
 import type { InferSchemaOutput, SchemaLike } from "../adapter/standard-schema.js";
 import type { AgentInfo } from "../agent/detect-agent.js";
+import type { LazyCommand } from "../lazy.js";
 import type { PackageRequirement } from "../package-requirements.js";
 import type {
   ArgSource,
   ArgsSchema,
   Command,
   Deps,
+  DepsOf,
   Example,
   GlobalArgs,
   IsEmpty,
@@ -94,6 +96,45 @@ type DefaultSubCommandKey<TSubCommands> = TSubCommands extends SubCommandsRecord
   : never;
 
 /**
+ * What a subcommand that needs `$deps` its parent does not provide is typed as, so that the
+ * error TypeScript reports names both types.
+ */
+interface SubCommandNeedsDeps<TNeeds, TParentDeclares> {
+  error: "this subcommand needs $deps that its parent command does not declare; define the parent with the same createDefineCommand<GlobalArgs, Deps>() or extend Deps";
+  needs: TNeeds;
+  parentDeclares: TParentDeclares;
+}
+
+/**
+ * A subcommand (or the command a lazy one loads or describes) as the parent can host it: itself
+ * when the parent's `$deps` type is assignable to the one the subcommand needs, so that
+ * `args.$deps` is what the subcommand expects, and {@link SubCommandNeedsDeps} otherwise.
+ * `DepsOf` is `unknown` for a command whose type is not known (`AnyCommand`), which any `$deps` fits.
+ */
+type DepsFit<TChild, TParentDeps> = TChild extends () => Promise<infer TLoaded>
+  ? DepsFitOf<TChild, TLoaded, TParentDeps>
+  : TChild extends LazyCommand<infer TMeta, infer TLoaded>
+    ? DepsFitOf<TChild, TMeta | TLoaded, TParentDeps>
+    : DepsFitOf<TChild, TChild, TParentDeps>;
+
+type DepsFitOf<TChild, TCommand, TParentDeps> =
+  true extends MisfitOf<TCommand, TParentDeps>
+    ? SubCommandNeedsDeps<DepsOf<TCommand>, TParentDeps>
+    : TChild;
+
+/**
+ * `true` for each command in the union `TCommand` whose deps the parent does not provide. A
+ * loader that returns one of several commands is checked against each, not against the union of
+ * their deps, which a parent providing only one member's deps would satisfy. `undefined` is
+ * dropped from the parent's side because `DepsOf` drops it from the command's.
+ */
+type MisfitOf<TCommand, TParentDeps> = TCommand extends unknown
+  ? [Exclude<TParentDeps, undefined>] extends [DepsOf<TCommand>]
+    ? false
+    : true
+  : never;
+
+/**
  * Config for defining a command
  * @template TArgsSchema - The args schema type (from the CLI's schema library)
  * @template TResult - The return type of run function (void if no run)
@@ -113,7 +154,7 @@ interface DefineCommandConfig<
   requiredPackages?: readonly PackageRequirement<ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>>[];
   aliases?: string[];
   args?: TArgsSchema;
-  subCommands?: TSubCommands;
+  subCommands?: TSubCommands & { [K in keyof TSubCommands]: DepsFit<TSubCommands[K], TDeps> };
   setup?: (context: {
     args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>;
   }) => void | Promise<void>;

@@ -242,6 +242,146 @@ void main();
       expect(result.output).not.toContain("Cannot find name 'schema'");
     });
 
+    describe("deps", () => {
+      const DEPS = `export const realDeps = { fetchUser: async (id: string) => ({ name: "user" + id }) };\n`;
+      const MAIN = (options: string) => `import { defineCommand, runMain } from "@politty/zod";
+import { realDeps } from "./deps.js";
+import { show } from "./commands/show.js";
+
+const cli = defineCommand({ name: "app", subCommands: { show } });
+void runMain(cli, ${options});
+`;
+      const SHOW = (body: string) => `import { defineCommand } from "@politty/zod";
+
+export const show = defineCommand({
+  name: "show",
+  run: async (args) => {
+    ${body}
+  },
+});
+`;
+      function depsProject(options: string, body: string, deps = DEPS) {
+        const dir = createProject("@politty/zod", { entry: "./src/main.ts" });
+        write(dir, "src/deps.ts", deps);
+        write(dir, "src/main.ts", MAIN(options));
+        write(dir, "src/commands/show.ts", SHOW(body));
+        return dir;
+      }
+
+      it("types args.$deps from the deps runMain gets, with no globalArgs and no Deps declaration", () => {
+        const body = `const user = await args.$deps?.fetchUser("1");\n    return user?.name;`;
+        expect(typeCheck(compiler, depsProject("{ deps: realDeps }", body))).toEqual({
+          status: 0,
+          output: "",
+        });
+
+        const wrong = typeCheck(
+          compiler,
+          depsProject("{ deps: realDeps }", `return args.$deps?.missing;`),
+        );
+        expect(wrong.status).not.toBe(0);
+        expect(wrong.output).toContain("src/commands/show.ts");
+        expect(wrong.output).toMatch(/Property 'missing' does not exist on type 'Deps'/);
+      });
+
+      it("types globalArgs and deps from the same runMain call", () => {
+        const dir = depsProject(
+          `{ globalArgs: z.object({ verbose: z.boolean().default(false) }), deps: realDeps }`,
+          `const verbose: boolean = args.verbose;\n    return [verbose, await args.$deps?.fetchUser("1")];`,
+        );
+        write(
+          dir,
+          "src/main.ts",
+          `import { z } from "zod";\n${MAIN(
+            `{ globalArgs: z.object({ verbose: z.boolean().default(false) }), deps: realDeps }`,
+          )}`,
+        );
+        expect(typeCheck(compiler, dir)).toEqual({ status: 0, output: "" });
+      });
+
+      it("does not report a runMain call that sets neither globalArgs nor deps", () => {
+        const dir = depsProject("{}", `return args;`);
+        write(
+          dir,
+          "src/main.ts",
+          MAIN("{}").replace(`import { realDeps } from "./deps.js";\n`, ""),
+        );
+        expect(typeCheck(compiler, dir)).toEqual({ status: 0, output: "" });
+      });
+
+      it("extends nothing for a deps that is not an object type, so only the call that passes it fails", () => {
+        const dir = depsProject(
+          "{ deps: realDeps }",
+          `return args.$deps;`,
+          `export const realDeps: unknown = { fetchUser: async (id: string) => ({ name: id }) };\n`,
+        );
+        const result = typeCheck(compiler, dir);
+        expect(result.output).not.toContain("TS2312");
+        expect(result.output).not.toContain("global-args.politty");
+        expect(result.output).toMatch(/src\/main\.ts.*'unknown' is not assignable to type 'Deps/);
+      });
+
+      it("types args.$deps?.x for a deps that may be undefined", () => {
+        const dir = depsProject(
+          "{ deps: realDeps }",
+          `const user = await args.$deps?.fetchUser("1");\n    return user?.name;`,
+          `const enabled = Math.random() > 0.5;
+export const realDeps = enabled ? { fetchUser: async (id: string) => ({ name: id }) } : undefined;\n`,
+        );
+        expect(typeCheck(compiler, dir)).toEqual({ status: 0, output: "" });
+      });
+
+      it("makes one object type of a deps that is a union", () => {
+        const dir = depsProject(
+          "{ deps: realDeps }",
+          `const user = await args.$deps?.fetchUser("1");\n    return user;`,
+          `type A = { fetchUser: (id: string) => Promise<string>; a: number };
+type B = { fetchUser: (id: string) => Promise<string>; b: string };
+export const realDeps = (Math.random() > 0.5 ? { fetchUser: async (id: string) => id, a: 1 } : { fetchUser: async (id: string) => id, b: "x" }) as A | B;\n`,
+        );
+        expect(typeCheck(compiler, dir)).toEqual({ status: 0, output: "" });
+      });
+
+      it("reports a deps hidden by a later spread", () => {
+        const result = typeCheck(
+          compiler,
+          depsProject("{ deps: realDeps, ...rest }", `return args;`),
+        );
+        expect(result.status).not.toBe(0);
+        expect(result.output).toContain("cannot read");
+        expect(result.output).toContain(path.join("src", "main.ts"));
+      });
+
+      it("reports a deps that uses a declaration from inside a function", () => {
+        const dir = depsProject("{ deps: realDeps }", `return args;`);
+        write(
+          dir,
+          "src/main.ts",
+          `import { defineCommand, runMain } from "@politty/zod";
+import { createDeps } from "./deps.js";
+const cli = defineCommand({ name: "app" });
+async function main() {
+  const deps = createDeps();
+  await runMain(cli, { deps });
+}
+void main();
+`,
+        );
+        write(dir, "src/deps.ts", `export const createDeps = () => ({});\n`);
+        const result = typeCheck(compiler, dir);
+        expect(result.status).not.toBe(0);
+        expect(result.output).toContain("which is declared inside a function or block");
+      });
+
+      it("reports an entry that has no runMain call", () => {
+        const dir = depsProject("{ deps: realDeps }", `return args;`);
+        write(dir, "src/main.ts", `export const nothing = 1;\n`);
+        const result = typeCheck(compiler, dir);
+        expect(result.status).not.toBe(0);
+        expect(result.output).toContain("has no runMain call");
+      });
+    });
+
     it("reports a missing entry option", () => {
       const result = typeCheck(compiler, createProject("@politty/zod", undefined));
       expect(result.status).not.toBe(0);

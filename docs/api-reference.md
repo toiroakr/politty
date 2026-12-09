@@ -940,11 +940,15 @@ type SubCommandsRecord = Record<string, SubCommandValue>;
 type SubCommandValue = AnyCommand | (() => Promise<AnyCommand>) | LazyCommand;
 
 /** Carries synchronous metadata (for help/completion) alongside a deferred loader */
-interface LazyCommand {
+interface LazyCommand<
+  TMeta extends AnyCommand = AnyCommand,
+  TLoaded extends AnyCommand = AnyCommand,
+> {
   /** Internal brand used by the `isLazyCommand` type guard; set by `lazy()` */
   readonly __politty_lazy__: true;
-  readonly meta: AnyCommand;
-  readonly load: () => Promise<AnyCommand>;
+  readonly meta: TMeta;
+  /** `lazy(meta, load)` keeps the type `load` returns, so a parent can check its `$deps` too */
+  readonly load: () => Promise<TLoaded>;
 }
 ```
 
@@ -1237,7 +1241,7 @@ interface MainOptions<TDeps = never> {
    */
   compileCache?: boolean | string;
   /** Dependencies every command receives as `args.$deps`. See "Injecting Dependencies" in advanced-features.md. */
-  deps?: TDeps;
+  deps?: TDeps | undefined;
 }
 ```
 
@@ -1270,7 +1274,7 @@ interface RunCommandOptions<TDeps = never> {
   /** Same as `MainOptions.agentHelp` */
   agentHelp?: MainOptions["agentHelp"];
   /** Dependencies the command receives as `args.$deps`. Never taken from the recorded CLI. */
-  deps?: TDeps;
+  deps?: TDeps | undefined;
 }
 ```
 
