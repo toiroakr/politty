@@ -342,7 +342,7 @@ function generateHelpData(command: Command, options?: HelpDataOptions): HelpData
 
 #### Return Value
 
-A `HelpData` object. `lazy()` subcommands are resolved from their synchronous `meta` without loading them; a legacy `() => Promise<Command>` subcommand (registered without `lazy()`) appears as `{ name, unresolved: true }` since no synchronous metadata exists for it.
+A `HelpData` object. `lazy()` subcommands are resolved from their synchronous `meta` without loading them; a legacy `() => Promise<Command>` subcommand (registered without `lazy()`) is described from the command its loader returns, which `runMain` and `runCommand` load for `--help` (direct subcommands), `--help-all`, and `--help-json` (every level). `generateHelpData` called directly appears as `{ name, unresolved: true }` for it, as does a loader that throws, since no synchronous metadata exists; pass the loaded commands in `loadedSubCommands` to describe it.
 
 #### Example
 
@@ -1619,7 +1619,7 @@ interface HelpSubcommandData {
   name: string;
   /** Subcommand aliases */
   aliases?: string[];
-  /** Set when this subcommand is a legacy async factory registered without lazy(), so no data is available */
+  /** Set when this subcommand is a legacy async factory registered without lazy() that help did not load (or whose loader threw), so no data is available */
   unresolved?: true;
   /** Full structured help for this subcommand, recursively. Absent when unresolved is true. */
   data?: HelpData;

@@ -59,6 +59,8 @@ const cli = defineCommand({
 });
 ```
 
+Help calls the loader functions of the subcommands it describes. `--help` loads the direct subcommands of the command it shows, so their descriptions appear in the `Commands:` list; `--help-all` and `--help-json` load every level, so options and nested subcommands appear too. A loader that throws is skipped and its subcommand is listed by name only, and a subcommand whose name starts with `__` (hidden from help) is never loaded. Aliases of a command returned by a loader function are not listed, because routing cannot resolve them (see the note under [Command Aliases](#command-aliases)). A subcommand registered with `lazy(meta, load)` is described from `meta` and is not loaded by help.
+
 See `playground/21-lazy-subcommands.ts` for a complete example.
 
 ### Optional External Packages
