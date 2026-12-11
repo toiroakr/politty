@@ -86,7 +86,7 @@
     "@politty/core": "workspace:*",
     "@types/node": "26.6.11",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "tsdown": "0.23.7",
+    "tsdown": "0.23.8",
     "typescript": "7.0.2",
     "valibot": "1.5.0"
   },
