@@ -1094,6 +1094,12 @@ interface TemplateMeta {
    */
   renderedScopes: string[];
   /**
+   * Section placeholders of this output (`{{politty:command:<scope>:<type>}}`) that are neither
+   * excluded nor invalid. They join `renderedScopes` once the output's global options context
+   * is known and the section turns out not to be empty.
+   */
+  typedPlacements: Array<{ scope: string; type: SectionType }>;
+  /**
    * Scopes that produce a command heading in this output, i.e. full-section placeholders
    * (`{{politty:command}}` / `{{politty:command:<scope>}}` without a type). Typed placeholders
    * like `{{politty:command:greet:usage}}` do not emit a `#greet` heading, so they are excluded.
@@ -1705,8 +1711,9 @@ function parentCommandPath(commandPath: string): string {
 /**
  * Whether the section placeholder `{{politty:command:<scope>:<type>}}` expands to something.
  * Sections of a command that has nothing to show (no examples, no options) expand to nothing.
- * Global options that a template strips from option tables are not accounted for here, so an
- * options section holding only global options still counts as rendered.
+ * `hasGlobalOptions` and `excludeOptionNames` must match what the output is generated with:
+ * the link to the global options exists only with the former, and an options section holding
+ * only global options is empty with the latter.
  */
 function typedSectionRendersContent(
   scope: string,
@@ -1715,6 +1722,8 @@ function typedSectionRendersContent(
   render: RenderFunction,
   ignores: string[],
   exclusions: TemplateExclusions,
+  hasGlobalOptions: boolean,
+  excludeOptionNames: ReadonlySet<string> | undefined,
 ): boolean {
   const rawSection = generateCommandSection(
     scope,
@@ -1723,9 +1732,9 @@ function typedSectionRendersContent(
     undefined,
     undefined,
     undefined,
-    undefined,
+    hasGlobalOptions,
     ignores,
-    undefined,
+    excludeOptionNames,
     exclusions,
   );
   if (rawSection === null) return false;
@@ -2641,7 +2650,6 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
 
     // Parse templates to collect referencedScopes
     const availableCommandPaths = Array.from(allCommands.keys()).join(", ");
-    const placementRenderer = createCommandRenderer({ ...format });
 
     for (const [outputPath, templatePath] of templateEntries) {
       const templateContent = templateContents.get(outputPath) ?? null;
@@ -2651,6 +2659,7 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
         templateMeta.set(outputPath, {
           referencedScopes: [],
           renderedScopes: [],
+          typedPlacements: [],
           headingScopes: [],
           commandTreeRoots: [],
           emitsGlobalOptions: false,
@@ -2670,6 +2679,7 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
       );
       const scopes = new Set<string>();
       const renderedScopes = new Set<string>();
+      const typedPlacements: TemplateMeta["typedPlacements"] = [];
       const headingScopes = new Set<string>();
       const commandTreeRoots = new Set<string>();
       let emitsGlobalOptions = false;
@@ -2738,19 +2748,7 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
           } else {
             // Section type is already constrained to a valid SectionType by parsePlaceholder.
             scopes.add(scope);
-            if (
-              hasTargetCommands &&
-              typedSectionRendersContent(
-                scope,
-                type,
-                allCommands,
-                placementRenderer,
-                ignores,
-                exclusions,
-              )
-            ) {
-              renderedScopes.add(scope);
-            }
+            typedPlacements.push({ scope, type });
             // A scope produces a #anchor heading only via the explicit "heading" section.
             // Other typed placeholders (usage, options, …) emit no heading, so they must not
             // feed cross-output links or index rows.
@@ -2782,6 +2780,7 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
       templateMeta.set(outputPath, {
         referencedScopes: Array.from(scopes),
         renderedScopes: Array.from(renderedScopes),
+        typedPlacements,
         headingScopes: Array.from(headingScopes),
         commandTreeRoots: Array.from(commandTreeRoots),
         emitsGlobalOptions,
@@ -2835,7 +2834,48 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
     }
   }
 
+  const templateGlobalOptionsProviderPaths = Array.from(templateMeta.entries())
+    .filter(([, meta]) => meta.emitsGlobalOptions)
+    .map(([outputPath]) => outputPath);
+  const templateGlobalOptionsProviderPath =
+    templateGlobalOptionsProviderPaths.length === 1
+      ? templateGlobalOptionsProviderPaths[0]
+      : undefined;
+
   if (hasTargetCommands) {
+    // Same global options context as the generation loop below, except that the options that
+    // rootDoc.globalOptions strips from every command are excluded here as well because that
+    // strip runs after this check.
+    const placementRenderer = createCommandRenderer({ ...format });
+    for (const [outputPath, meta] of templateMeta) {
+      const globalOptionsReachable =
+        (rootDoc !== undefined && globalOptionDefinitions.size > 0) ||
+        meta.emitsGlobalOptions ||
+        templateGlobalOptionsProviderPath !== undefined;
+      const excludeOptionNames = new Set(globalOptionDefinitions.keys());
+      if (globalOptionsReachable) {
+        for (const name of templateGlobalOptionFields.keys()) {
+          excludeOptionNames.add(name);
+        }
+      }
+      const exclusions = templateExclusions.get(outputPath) ?? createTemplateExclusions(new Set());
+      for (const { scope, type } of meta.typedPlacements) {
+        if (
+          typedSectionRendersContent(
+            scope,
+            type,
+            allCommands,
+            placementRenderer,
+            ignores,
+            exclusions,
+            globalOptionsReachable && templateGlobalOptionFields.size > 0,
+            excludeOptionNames.size > 0 ? excludeOptionNames : undefined,
+          )
+        ) {
+          meta.renderedScopes.push(scope);
+        }
+      }
+    }
     const unplaced = findUnplacedTargetCommands(
       targetCommands,
       allCommands,
@@ -2866,14 +2906,6 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
       );
     }
   }
-
-  const templateGlobalOptionsProviderPaths = Array.from(templateMeta.entries())
-    .filter(([, meta]) => meta.emitsGlobalOptions)
-    .map(([outputPath]) => outputPath);
-  const templateGlobalOptionsProviderPath =
-    templateGlobalOptionsProviderPaths.length === 1
-      ? templateGlobalOptionsProviderPaths[0]
-      : undefined;
 
   // Validate global option compatibility across ALL documented commands (files + template scopes),
   // then strip global options from command option tables. Both steps must happen before the files

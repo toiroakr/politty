@@ -5504,6 +5504,70 @@ ${argsContent}
         );
       });
 
+      describe("with global options", () => {
+        const verbose = arg(z.boolean().default(false), { description: "Enable verbose output" });
+        const globalArgs = z.object({ verbose });
+
+        function writeTemplates(files: Record<string, string>): Record<string, string> {
+          const templates: Record<string, string> = {};
+          for (const [name, content] of Object.entries(files)) {
+            const source = path.join(testDir, `${name}-template.md`);
+            fs.writeFileSync(source, content);
+            templates[path.join(testDir, `${name}.md`)] = source;
+          }
+          return templates;
+        }
+
+        it("accepts a command whose only placement is the link to the global options", async () => {
+          vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+
+          const result = await generateDoc({
+            command: testCommand,
+            templates: writeTemplates({
+              greet:
+                "{{politty:global-options}}\n\n{{politty:command:greet:global-options-link}}\n",
+            }),
+            globalArgs,
+            targetCommands: ["greet"],
+          });
+
+          expect(result.success).toBe(true);
+        });
+
+        it("rejects a command whose options section holds only global options", async () => {
+          vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+          const command = defineCommand({
+            name: "cli",
+            subCommands: {
+              parent: defineCommand({
+                name: "parent",
+                subCommands: {
+                  child: defineCommand({
+                    name: "child",
+                    args: z.object({ verbose }),
+                    run: () => {},
+                  }),
+                },
+              }),
+            },
+          });
+
+          const error = await generateDoc({
+            command,
+            templates: writeTemplates({
+              parent:
+                "{{politty:command:parent:heading}}\n\n{{politty:command:parent:subcommands}}\n",
+              child: "{{politty:global-options}}\n\n{{politty:command:parent:child:options}}\n",
+            }),
+            globalArgs,
+            targetCommands: ["parent"],
+          }).catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(Error);
+          expect((error as Error).message).toContain('"parent child"');
+        });
+      });
+
       it("names the errors of templates skipped for rendering nothing under the targets", async () => {
         const error = await generateSplitConfig({
           childContent: "{{politty:command:config:gte}}\n",
