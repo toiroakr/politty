@@ -2851,7 +2851,7 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
     // rootDoc.globalOptions strips from every command are excluded here as well because that
     // strip runs after this check.
     const placementRenderer = createCommandRenderer({ ...format });
-    for (const [outputPath, meta] of templateMeta) {
+    for (const [outputPath, meta] of activeTemplateMeta) {
       const globalOptionsReachable =
         (rootDoc !== undefined && globalOptionDefinitions.size > 0) ||
         meta.emitsGlobalOptions ||

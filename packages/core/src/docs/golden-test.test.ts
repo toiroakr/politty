@@ -5528,6 +5528,35 @@ ${argsContent}
         expect(result.success).toBe(true);
       });
 
+      it("does not render the sections of templates outside the targets", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const sources: Record<string, string> = {
+          config: "{{politty:command:config}}\n",
+          greet: "{{politty:command:greet:usage}}\n",
+        };
+        const templates: Record<string, string> = {};
+        for (const [name, content] of Object.entries(sources)) {
+          const source = path.join(testDir, `${name}-template.md`);
+          fs.writeFileSync(source, content);
+          templates[path.join(testDir, `${name}.md`)] = source;
+        }
+
+        const result = await generateDoc({
+          command: testCommand,
+          templates,
+          format: {
+            renderUsage: ({ content, info }) => {
+              if (info.commandPath === "greet")
+                throw new Error("rendered a template outside the targets");
+              return content;
+            },
+          },
+          targetCommands: ["config"],
+        });
+
+        expect(result.success).toBe(true);
+      });
+
       it("names a template that places the parent with an empty section and does not exclude the command", async () => {
         vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
         const excludingTemplate = path.join(testDir, "excluding-template.md");
