@@ -1711,9 +1711,11 @@ function parentCommandPath(commandPath: string): string {
 /**
  * Whether the section placeholder `{{politty:command:<scope>:<type>}}` expands to something.
  * Sections of a command that has nothing to show (no examples, no options) expand to nothing.
- * `hasGlobalOptions` and `excludeOptionNames` must match what the output is generated with:
- * the link to the global options exists only with the former, and an options section holding
- * only global options is empty with the latter.
+ * `hasGlobalOptions`, `excludeOptionNames`, `outputPath` and `rootDocPath` must match what the
+ * output is generated with: the link to the global options exists only with the first, an options
+ * section holding only global options is empty with the second, and a custom renderer may read
+ * the file paths. The map from commands to the files that render them is not available yet, so a
+ * renderer that depends on it is judged without it.
  */
 function typedSectionRendersContent(
   scope: string,
@@ -1724,14 +1726,16 @@ function typedSectionRendersContent(
   exclusions: TemplateExclusions,
   hasGlobalOptions: boolean,
   excludeOptionNames: ReadonlySet<string> | undefined,
+  outputPath: string,
+  rootDocPath: string | undefined,
 ): boolean {
   const rawSection = generateCommandSection(
     scope,
     allCommands,
     render,
+    outputPath,
     undefined,
-    undefined,
-    undefined,
+    rootDocPath,
     hasGlobalOptions,
     ignores,
     excludeOptionNames,
@@ -1788,7 +1792,7 @@ function findUnplacedTargetCommands(
     const excludedIn: string[] = [];
     const placedBy: string[] = [];
     for (const [outputPath, meta] of templateMeta) {
-      if (!meta.renderedScopes.includes(ancestor)) continue;
+      if (!meta.referencedScopes.includes(ancestor)) continue;
       const excludes = isCommandScopeExcluded(
         commandPath,
         templateExclusions.get(outputPath)?.commandScopes ?? new Set(),
@@ -2870,6 +2874,10 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
             exclusions,
             globalOptionsReachable && templateGlobalOptionFields.size > 0,
             excludeOptionNames.size > 0 ? excludeOptionNames : undefined,
+            outputPath,
+            meta.emitsGlobalOptions
+              ? outputPath
+              : (rootDoc?.path ?? templateGlobalOptionsProviderPath),
           )
         ) {
           meta.renderedScopes.push(scope);

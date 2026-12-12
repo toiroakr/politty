@@ -5504,6 +5504,55 @@ ${argsContent}
         );
       });
 
+      it("judges a section placeholder with the file path of its output", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const sources: Record<string, string> = {
+          config: "{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n",
+          "config-get": "{{politty:command:config:get}}\n",
+          "config-set": "{{politty:command:config:set:usage}}\n",
+        };
+        const templates: Record<string, string> = {};
+        for (const [name, content] of Object.entries(sources)) {
+          const source = path.join(testDir, `${name}-template.md`);
+          fs.writeFileSync(source, content);
+          templates[path.join(testDir, `${name}.md`)] = source;
+        }
+
+        const result = await generateDoc({
+          command: testCommand,
+          templates,
+          format: { renderUsage: ({ content, info }) => (info.filePath ? content : "") },
+          targetCommands: ["config"],
+        });
+
+        expect(result.success).toBe(true);
+      });
+
+      it("names a template that places the parent with an empty section and does not exclude the command", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const excludingTemplate = path.join(testDir, "excluding-template.md");
+        const emptyTemplate = path.join(testDir, "empty-template.md");
+        fs.writeFileSync(
+          excludingTemplate,
+          `${frontMatter(["command:config:set"])}{{politty:command:config}}\n`,
+        );
+        fs.writeFileSync(emptyTemplate, "{{politty:command:config:examples}}\n");
+        const excludingOutput = path.join(testDir, "excluding.md");
+        const emptyOutput = path.join(testDir, "empty.md");
+
+        const error = await generateDoc({
+          command: testCommand,
+          templates: { [excludingOutput]: excludingTemplate, [emptyOutput]: emptyTemplate },
+          ignores: [],
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          `"config set" (excluded in ${excludingOutput}, but still placed by ${emptyOutput}; add politty.exclude there)`,
+        );
+      });
+
       describe("with global options", () => {
         const verbose = arg(z.boolean().default(false), { description: "Enable verbose output" });
         const globalArgs = z.object({ verbose });
