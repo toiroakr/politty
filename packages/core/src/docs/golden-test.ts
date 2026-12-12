@@ -2769,12 +2769,19 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
       const missingTemplates = templateEntries
         .filter(([outputPath]) => templateContents.get(outputPath) === null)
         .map(([, templatePath]) => templatePath);
+      const skippedTemplateErrors = Array.from(templateValidationErrors.values()).flat();
       throw new Error(
         [
           `Commands under targetCommands are rendered by no file or template: ${unplaced.map((commandPath) => `"${formatCommandPath(commandPath)}"`).join(", ")}.`,
           "Render each with a whole-command or section placeholder in a template or with a files entry, leave it out with ignores or with politty.exclude in every template that has a placeholder of its parent, or remove it from targetCommands.",
           ...(missingTemplates.length > 0
             ? [`Template sources not found: ${missingTemplates.join(", ")}`]
+            : []),
+          ...(skippedTemplateErrors.length > 0
+            ? [
+                "Errors in templates skipped because they render nothing under targetCommands:",
+                ...skippedTemplateErrors,
+              ]
             : []),
         ].join("\n"),
       );

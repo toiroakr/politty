@@ -5400,6 +5400,7 @@ ${argsContent}
       interface SplitConfigCase {
         parentExclude?: string[];
         parentExtra?: string;
+        childContent?: string;
         rootExclude?: string[];
         filesCommands?: string[];
         ignores?: string[];
@@ -5419,7 +5420,10 @@ ${argsContent}
           parentTemplate,
           `${splitCase.parentExclude ? frontMatter(splitCase.parentExclude) : ""}{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n\n${splitCase.parentExtra ?? ""}\n`,
         );
-        fs.writeFileSync(childTemplate, "{{politty:command:config:get}}\n");
+        fs.writeFileSync(
+          childTemplate,
+          splitCase.childContent ?? "{{politty:command:config:get}}\n",
+        );
         const templates: Record<string, string> = {
           [path.join(testDir, "config.md")]: parentTemplate,
           [path.join(testDir, "config-get.md")]: childTemplate,
@@ -5467,13 +5471,25 @@ ${argsContent}
         expect((error as Error).message).toContain('"config set"');
         expect((error as Error).message).not.toContain('"config get"');
         expect((error as Error).message).not.toContain("Template sources not found");
+        expect((error as Error).message).not.toContain("Errors in templates skipped");
         expect(fs.existsSync(path.join(testDir, "config.md"))).toBe(false);
+      });
+
+      it("names the errors of templates skipped for rendering nothing under the targets", async () => {
+        const error = await generateSplitConfig({
+          childContent: "{{politty:command:config:gte}}\n",
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain('"config get"');
+        expect((error as Error).message).toContain("Errors in templates skipped");
+        expect((error as Error).message).toContain('Unknown section type "gte"');
       });
 
       it("reports a template's own validation error before unplaced commands", async () => {
         await expect(
           generateSplitConfig({ parentExtra: "{{politty:command:config:gett}}" }),
-        ).rejects.toThrow('Unknown section type "gett"');
+        ).rejects.toThrow(/^Unknown section type "gett"/);
       });
 
       it.each<[string, SplitConfigCase]>([

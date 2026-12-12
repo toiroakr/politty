@@ -237,7 +237,9 @@ Behavior notes:
   purpose with `ignores`, or with `politty.exclude` in every template that has
   a placeholder of its parent, a section placeholder such as
   `{{politty:command:config:usage}}` included; excluding only one of its
-  sections does not leave it out.
+  sections does not leave it out. A template that renders nothing under the
+  targets is not validated; its errors are listed only when a command under a
+  target is rendered by no output.
 - `templates` can be combined with `files`/`path` in the same config, but an
   output path must not collide with a `files` key or `rootDoc.path`.
 - In update mode (`POLITTY_DOCS_UPDATE=true`) the output file is (re)written;
