@@ -229,6 +229,17 @@ Behavior notes:
   `{{politty:command:config:get}}`.
 - Validation happens before generation: unknown scopes, section types, or
   directives throw with the list of valid values.
+- With `targetCommands`, each target and every command under it must be
+  rendered by some output: a whole-command placeholder (no section) for it or
+  an ancestor, a section placeholder of its own, or a `files` entry. A target
+  split into section placeholders such as `{{politty:command:config:heading}}`
+  therefore needs a placement for each subcommand. Leave a subcommand out on
+  purpose with `ignores`, or with `politty.exclude` in every template that has
+  a placeholder of its parent, a section placeholder such as
+  `{{politty:command:config:usage}}` included; excluding only one of its
+  sections does not leave it out. A template that renders nothing under the
+  targets is not validated; its errors are listed only when a command under a
+  target is rendered by no output.
 - `templates` can be combined with `files`/`path` in the same config, but an
   output path must not collide with a `files` key or `rootDoc.path`.
 - In update mode (`POLITTY_DOCS_UPDATE=true`) the output file is (re)written;
@@ -411,6 +422,7 @@ await assertDocMatch({
 - In the default marker-free mode, each processed file is regenerated as a whole
 - **Subcommand recursive expansion**: Subcommands of specified commands are also automatically included
   - However, commands explicitly specified in `files` are excluded (generated individually with `targetCommands`)
+  - Generation fails when a target or one of its subcommands is rendered by no output and not left out on purpose (see [`templates`](#templates-template-based-generation))
 - Use empty string `""` to specify root command
 - Commands spanning multiple files can be specified together
 

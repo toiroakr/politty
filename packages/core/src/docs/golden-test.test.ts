@@ -5396,6 +5396,182 @@ ${argsContent}
       );
     });
 
+    describe("targetCommands with a target split into section placeholders", () => {
+      interface SplitConfigCase {
+        parentExclude?: string[];
+        parentExtra?: string;
+        childContent?: string;
+        rootExclude?: string[];
+        filesCommands?: string[];
+        ignores?: string[];
+      }
+
+      const frontMatter = (exclude: string[]) =>
+        ["---", "politty:", "  exclude:", ...exclude.map((key) => `    - ${key}`), "---", ""].join(
+          "\n",
+        );
+
+      function generateSplitConfig(splitCase: SplitConfigCase) {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const parentTemplate = path.join(testDir, "config-template.md");
+        const childTemplate = path.join(testDir, "config-get-template.md");
+        const rootTemplate = path.join(testDir, "root-template.md");
+        fs.writeFileSync(
+          parentTemplate,
+          `${splitCase.parentExclude ? frontMatter(splitCase.parentExclude) : ""}{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n\n${splitCase.parentExtra ?? ""}\n`,
+        );
+        fs.writeFileSync(
+          childTemplate,
+          splitCase.childContent ?? "{{politty:command:config:get}}\n",
+        );
+        const templates: Record<string, string> = {
+          [path.join(testDir, "config.md")]: parentTemplate,
+          [path.join(testDir, "config-get.md")]: childTemplate,
+        };
+        if (splitCase.rootExclude) {
+          fs.writeFileSync(
+            rootTemplate,
+            `${frontMatter(splitCase.rootExclude)}{{politty:command}}\n`,
+          );
+          templates[path.join(testDir, "root.md")] = rootTemplate;
+        }
+        return generateDoc({
+          command: testCommand,
+          templates,
+          ...(splitCase.filesCommands
+            ? { files: { [path.join(testDir, "files.md")]: splitCase.filesCommands } }
+            : {}),
+          ignores: splitCase.ignores ?? [],
+          targetCommands: ["config"],
+        });
+      }
+
+      function generateReadme(template: string) {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const templatePath = path.join(testDir, "readme-template.md");
+        fs.writeFileSync(templatePath, template);
+        return generateDoc({
+          command: testCommand,
+          templates: { [path.join(testDir, "readme.md")]: templatePath },
+          targetCommands: [""],
+        });
+      }
+
+      it.each<[string, SplitConfigCase]>([
+        ["no output renders it", {}],
+        ["only one of its sections is excluded", { parentExclude: ["command:config:set:usage"] }],
+        [
+          "only a template that does not render its parent excludes it",
+          { rootExclude: ["command:config"] },
+        ],
+      ])("rejects a descendant when %s", async (_name, splitCase) => {
+        const error = await generateSplitConfig(splitCase).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain('"config set"');
+        expect((error as Error).message).not.toContain('"config get"');
+        expect((error as Error).message).not.toContain("Template sources not found");
+        expect((error as Error).message).not.toContain("Errors in templates skipped");
+        expect(fs.existsSync(path.join(testDir, "config.md"))).toBe(false);
+      });
+
+      it("names the errors of templates skipped for rendering nothing under the targets", async () => {
+        const error = await generateSplitConfig({
+          childContent: "{{politty:command:config:gte}}\n",
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain('"config get"');
+        expect((error as Error).message).toContain("Errors in templates skipped");
+        expect((error as Error).message).toContain('Unknown section type "gte"');
+      });
+
+      it("reports a template's own validation error before unplaced commands", async () => {
+        await expect(
+          generateSplitConfig({ parentExtra: "{{politty:command:config:gett}}" }),
+        ).rejects.toThrow(/^Unknown section type "gett"/);
+      });
+
+      it.each<[string, SplitConfigCase]>([
+        [
+          "a section placeholder of its own",
+          { parentExtra: "{{politty:command:config:set:usage}}" },
+        ],
+        ["a files entry", { filesCommands: ["config set"] }],
+        ["ignores", { ignores: ["config set"] }],
+        ["politty.exclude in its parent's template", { parentExclude: ["command:config:set"] }],
+      ])("accepts a descendant placed or opted out by %s", async (_name, splitCase) => {
+        const result = await generateSplitConfig(splitCase);
+
+        expect(result.success).toBe(true);
+      });
+
+      it.each([
+        [
+          "a root rendered only by a section placeholder",
+          "{{politty:command::usage}}\n",
+          '"greet", "config"',
+        ],
+        ["an unrendered root", "{{politty:command:greet}}\n", '"<root>"'],
+      ])("lists only the topmost unplaced commands under %s", async (_name, template, expected) => {
+        const error = await generateReadme(template).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          `rendered by no file or template: ${expected}.\n`,
+        );
+      });
+
+      it("accepts subcommands under a parent that the template rendering the root excludes", async () => {
+        const result = await generateReadme(
+          `${frontMatter(["command:greet", "command:config"])}{{politty:command::usage}}\n`,
+        );
+
+        expect(result.success).toBe(true);
+      });
+
+      it("rejects subcommands that a files entry with noExpand leaves out", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+
+        const error = await generateDoc({
+          command: testCommand,
+          files: { [path.join(testDir, "config.md")]: { commands: ["config"], noExpand: true } },
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          'rendered by no file or template: "config get", "config set".\n',
+        );
+      });
+
+      it("names template sources that were not found", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const parentTemplate = path.join(testDir, "config-template.md");
+        const missingGetTemplate = path.join(testDir, "missing-get-template.md");
+        const missingSetTemplate = path.join(testDir, "missing-set-template.md");
+        fs.writeFileSync(
+          parentTemplate,
+          "{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n",
+        );
+
+        const error = await generateDoc({
+          command: testCommand,
+          templates: {
+            [path.join(testDir, "config.md")]: parentTemplate,
+            [path.join(testDir, "config-get.md")]: missingGetTemplate,
+            [path.join(testDir, "config-set.md")]: missingSetTemplate,
+          },
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message.split("\n").at(-1)).toBe(
+          `Template sources not found: ${missingGetTemplate}, ${missingSetTemplate}`,
+        );
+      });
+    });
+
     // A trailing colon is ambiguous with the root command placeholder and must be rejected.
     it("{{politty:command:}} (trailing colon) throws with clear message", async () => {
       vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
