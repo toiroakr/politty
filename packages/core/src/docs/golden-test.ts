@@ -1691,6 +1691,59 @@ function templateMetaShouldProcessForTarget(meta: TemplateMeta, targetCommands: 
   );
 }
 
+function parentCommandPath(commandPath: string): string {
+  return commandPath.slice(0, Math.max(commandPath.lastIndexOf(" "), 0));
+}
+
+/**
+ * Find the topmost commands under the targets that no file or template renders. A command is
+ * opted out when every template that renders its nearest rendered ancestor excludes it.
+ */
+function findUnplacedTargetCommands(
+  targetCommands: string[],
+  allCommands: Map<string, CommandInfo>,
+  ignores: string[],
+  files: FileMapping,
+  templateMeta: ReadonlyMap<string, TemplateMeta>,
+  templateExclusions: ReadonlyMap<string, TemplateExclusions>,
+): string[] {
+  const placed = collectDocumentedCommandPaths(files, allCommands, ignores);
+  for (const meta of templateMeta.values()) {
+    for (const scope of meta.referencedScopes) {
+      placed.add(scope);
+    }
+  }
+
+  const isOptedOut = (commandPath: string): boolean => {
+    let ancestor = commandPath;
+    do {
+      if (ancestor === "") return false;
+      ancestor = parentCommandPath(ancestor);
+    } while (!placed.has(ancestor));
+    const renderers = Array.from(templateMeta).filter(([, meta]) =>
+      meta.referencedScopes.includes(ancestor),
+    );
+    return (
+      renderers.length > 0 &&
+      renderers.every(([outputPath]) =>
+        isCommandScopeExcluded(
+          commandPath,
+          templateExclusions.get(outputPath)?.commandScopes ?? new Set(),
+        ),
+      )
+    );
+  };
+
+  const unplaced = filterIgnoredCommands(
+    expandCommandPaths(targetCommands, allCommands),
+    ignores,
+  ).filter((commandPath) => !placed.has(commandPath) && !isOptedOut(commandPath));
+  return unplaced.filter(
+    (commandPath) =>
+      !unplaced.some((other) => other !== commandPath && isSubcommandOf(commandPath, other)),
+  );
+}
+
 /**
  * Validate that excluded command options match globalOptions definitions.
  */
@@ -2700,6 +2753,31 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
   for (const [outputPath, validationErrors] of templateValidationErrors.entries()) {
     if (validationErrors.length > 0 && activeTemplateMeta.has(outputPath)) {
       throw new Error(validationErrors.join("\n"));
+    }
+  }
+
+  if (hasTargetCommands) {
+    const unplaced = findUnplacedTargetCommands(
+      targetCommands,
+      allCommands,
+      ignores,
+      files,
+      templateMeta,
+      templateExclusions,
+    );
+    if (unplaced.length > 0) {
+      const missingTemplates = templateEntries
+        .filter(([outputPath]) => templateContents.get(outputPath) === null)
+        .map(([, templatePath]) => templatePath);
+      throw new Error(
+        [
+          `Commands under targetCommands are rendered by no file or template: ${unplaced.map((commandPath) => `"${formatCommandPath(commandPath)}"`).join(", ")}.`,
+          "Render each with a whole-command or section placeholder in a template or with a files entry, leave it out with ignores or with politty.exclude in every template that has a placeholder of its parent, or remove it from targetCommands.",
+          ...(missingTemplates.length > 0
+            ? [`Template sources not found: ${missingTemplates.join(", ")}`]
+            : []),
+        ].join("\n"),
+      );
     }
   }
 

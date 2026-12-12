@@ -387,6 +387,9 @@ export interface GenerateDocConfig {
    * Target command paths to validate (e.g., ["read", "config get"])
    * When specified, only these commands' sections are validated.
    * The full document structure is used to maintain cross-file links.
+   * Each target and every command under it must be rendered by some file or
+   * template, unless `ignores`, or `politty.exclude` in every template with a
+   * placeholder of its parent, leaves it out.
    */
   targetCommands?: string[];
   /**
