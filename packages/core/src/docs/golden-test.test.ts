@@ -5464,6 +5464,10 @@ ${argsContent}
           "only a template that does not render its parent excludes it",
           { rootExclude: ["command:config"] },
         ],
+        [
+          "its only section placeholder renders nothing",
+          { parentExtra: "{{politty:command:config:set:examples}}" },
+        ],
       ])("rejects a descendant when %s", async (_name, splitCase) => {
         const error = await generateSplitConfig(splitCase).catch((e: unknown) => e);
 
@@ -5473,6 +5477,197 @@ ${argsContent}
         expect((error as Error).message).not.toContain("Template sources not found");
         expect((error as Error).message).not.toContain("Errors in templates skipped");
         expect(fs.existsSync(path.join(testDir, "config.md"))).toBe(false);
+      });
+
+      it("names the templates that still place a command another template excludes", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const excludingTemplate = path.join(testDir, "excluding-template.md");
+        const placingTemplate = path.join(testDir, "placing-template.md");
+        fs.writeFileSync(
+          excludingTemplate,
+          `${frontMatter(["command:config:set"])}{{politty:command:config}}\n`,
+        );
+        fs.writeFileSync(placingTemplate, "{{politty:command:config:usage}}\n");
+        const excludingOutput = path.join(testDir, "excluding.md");
+        const placingOutput = path.join(testDir, "placing.md");
+
+        const error = await generateDoc({
+          command: testCommand,
+          templates: { [excludingOutput]: excludingTemplate, [placingOutput]: placingTemplate },
+          ignores: [],
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          `"config set" (excluded in ${excludingOutput}, but still placed by ${placingOutput}; add politty.exclude there)`,
+        );
+      });
+
+      it("judges a section placeholder with the file path of its output", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const sources: Record<string, string> = {
+          config: "{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n",
+          "config-get": "{{politty:command:config:get}}\n",
+          "config-set": "{{politty:command:config:set:usage}}\n",
+        };
+        const templates: Record<string, string> = {};
+        for (const [name, content] of Object.entries(sources)) {
+          const source = path.join(testDir, `${name}-template.md`);
+          fs.writeFileSync(source, content);
+          templates[path.join(testDir, `${name}.md`)] = source;
+        }
+
+        const result = await generateDoc({
+          command: testCommand,
+          templates,
+          format: { renderUsage: ({ content, info }) => (info.filePath ? content : "") },
+          targetCommands: ["config"],
+        });
+
+        expect(result.success).toBe(true);
+      });
+
+      it("judges a section placeholder with the file map of its output", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const sources: Record<string, string> = {
+          config: "{{politty:command:config:heading}}\n\n{{politty:command:config:subcommands}}\n",
+          "config-get": "{{politty:command:config:get}}\n",
+          "config-set": "{{politty:command:config:set:usage}}\n",
+        };
+        const templates: Record<string, string> = {};
+        for (const [name, content] of Object.entries(sources)) {
+          const source = path.join(testDir, `${name}-template.md`);
+          fs.writeFileSync(source, content);
+          templates[path.join(testDir, `${name}.md`)] = source;
+        }
+
+        const result = await generateDoc({
+          command: testCommand,
+          templates,
+          format: { renderUsage: ({ content, info }) => (info.fileMap ? content : "") },
+          targetCommands: ["config"],
+        });
+
+        expect(result.success).toBe(true);
+      });
+
+      it("does not render the sections of templates outside the targets", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const sources: Record<string, string> = {
+          config: "{{politty:command:config}}\n",
+          greet: "{{politty:command:greet:usage}}\n",
+        };
+        const templates: Record<string, string> = {};
+        for (const [name, content] of Object.entries(sources)) {
+          const source = path.join(testDir, `${name}-template.md`);
+          fs.writeFileSync(source, content);
+          templates[path.join(testDir, `${name}.md`)] = source;
+        }
+
+        const result = await generateDoc({
+          command: testCommand,
+          templates,
+          format: {
+            renderUsage: ({ content, info }) => {
+              if (info.commandPath === "greet")
+                throw new Error("rendered a template outside the targets");
+              return content;
+            },
+          },
+          targetCommands: ["config"],
+        });
+
+        expect(result.success).toBe(true);
+      });
+
+      it("names a template that places the parent with an empty section and does not exclude the command", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const excludingTemplate = path.join(testDir, "excluding-template.md");
+        const emptyTemplate = path.join(testDir, "empty-template.md");
+        fs.writeFileSync(
+          excludingTemplate,
+          `${frontMatter(["command:config:set"])}{{politty:command:config}}\n`,
+        );
+        fs.writeFileSync(emptyTemplate, "{{politty:command:config:examples}}\n");
+        const excludingOutput = path.join(testDir, "excluding.md");
+        const emptyOutput = path.join(testDir, "empty.md");
+
+        const error = await generateDoc({
+          command: testCommand,
+          templates: { [excludingOutput]: excludingTemplate, [emptyOutput]: emptyTemplate },
+          ignores: [],
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          `"config set" (excluded in ${excludingOutput}, but still placed by ${emptyOutput}; add politty.exclude there)`,
+        );
+      });
+
+      describe("with global options", () => {
+        const verbose = arg(z.boolean().default(false), { description: "Enable verbose output" });
+        const globalArgs = z.object({ verbose });
+
+        function writeTemplates(files: Record<string, string>): Record<string, string> {
+          const templates: Record<string, string> = {};
+          for (const [name, content] of Object.entries(files)) {
+            const source = path.join(testDir, `${name}-template.md`);
+            fs.writeFileSync(source, content);
+            templates[path.join(testDir, `${name}.md`)] = source;
+          }
+          return templates;
+        }
+
+        it("accepts a command whose only placement is the link to the global options", async () => {
+          vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+
+          const result = await generateDoc({
+            command: testCommand,
+            templates: writeTemplates({
+              greet:
+                "{{politty:global-options}}\n\n{{politty:command:greet:global-options-link}}\n",
+            }),
+            globalArgs,
+            targetCommands: ["greet"],
+          });
+
+          expect(result.success).toBe(true);
+        });
+
+        it("rejects a command whose options section holds only global options", async () => {
+          vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+          const command = defineCommand({
+            name: "cli",
+            subCommands: {
+              parent: defineCommand({
+                name: "parent",
+                subCommands: {
+                  child: defineCommand({
+                    name: "child",
+                    args: z.object({ verbose }),
+                    run: () => {},
+                  }),
+                },
+              }),
+            },
+          });
+
+          const error = await generateDoc({
+            command,
+            templates: writeTemplates({
+              parent:
+                "{{politty:command:parent:heading}}\n\n{{politty:command:parent:subcommands}}\n",
+              child: "{{politty:global-options}}\n\n{{politty:command:parent:child:options}}\n",
+            }),
+            globalArgs,
+            targetCommands: ["parent"],
+          }).catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(Error);
+          expect((error as Error).message).toContain('"parent child"');
+        });
       });
 
       it("names the errors of templates skipped for rendering nothing under the targets", async () => {

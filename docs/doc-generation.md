@@ -231,15 +231,20 @@ Behavior notes:
   directives throw with the list of valid values.
 - With `targetCommands`, each target and every command under it must be
   rendered by some output: a whole-command placeholder (no section) for it or
-  an ancestor, a section placeholder of its own, or a `files` entry. A target
-  split into section placeholders such as `{{politty:command:config:heading}}`
-  therefore needs a placement for each subcommand. Leave a subcommand out on
-  purpose with `ignores`, or with `politty.exclude` in every template that has
-  a placeholder of its parent, a section placeholder such as
-  `{{politty:command:config:usage}}` included; excluding only one of its
-  sections does not leave it out. A template that renders nothing under the
-  targets is not validated; its errors are listed only when a command under a
-  target is rendered by no output.
+  an ancestor, a section placeholder of its own that expands to something, or
+  a `files` entry. A section placeholder for a section the command does not
+  have, such as `{{politty:command:config:set:examples}}` for a command without
+  examples, or `:options` for one whose options are all global, expands to
+  nothing and places nothing. A target split into section placeholders such as
+  `{{politty:command:config:heading}}` therefore needs a placement for each
+  subcommand. Leave a subcommand out on purpose with `ignores`, or with
+  `politty.exclude` in every template that has a placeholder of its parent, a
+  section placeholder such as `{{politty:command:config:usage}}` included;
+  excluding only one of its sections does not leave it out. When a template
+  excludes the command but another one that places its parent does not, the
+  error names both. A template that renders nothing under the targets is not
+  validated; its errors are listed only when a command under a target is
+  rendered by no output.
 - `templates` can be combined with `files`/`path` in the same config, but an
   output path must not collide with a `files` key or `rootDoc.path`.
 - In update mode (`POLITTY_DOCS_UPDATE=true`) the output file is (re)written;
