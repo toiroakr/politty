@@ -235,9 +235,7 @@ Behavior notes:
   a `files` entry. A section placeholder for a section the command does not
   have, such as `{{politty:command:config:set:examples}}` for a command without
   examples, or `:options` for one whose options are all global, expands to
-  nothing and places nothing; a custom renderer is judged with the output path
-  but without `fileMap`, the map to the files that render each command. A
-  target split into section placeholders such as
+  nothing and places nothing. A target split into section placeholders such as
   `{{politty:command:config:heading}}` therefore needs a placement for each
   subcommand. Leave a subcommand out on purpose with `ignores`, or with
   `politty.exclude` in every template that has a placeholder of its parent, a

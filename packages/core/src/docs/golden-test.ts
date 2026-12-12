@@ -1711,11 +1711,10 @@ function parentCommandPath(commandPath: string): string {
 /**
  * Whether the section placeholder `{{politty:command:<scope>:<type>}}` expands to something.
  * Sections of a command that has nothing to show (no examples, no options) expand to nothing.
- * `hasGlobalOptions`, `excludeOptionNames`, `outputPath` and `rootDocPath` must match what the
- * output is generated with: the link to the global options exists only with the first, an options
- * section holding only global options is empty with the second, and a custom renderer may read
- * the file paths. The map from commands to the files that render them is not available yet, so a
- * renderer that depends on it is judged without it.
+ * `hasGlobalOptions`, `excludeOptionNames`, `outputPath`, `fileMap` and `rootDocPath` must match
+ * what the output is generated with: the link to the global options exists only with the first,
+ * an options section holding only global options is empty with the second, and a custom renderer
+ * may read the file paths and the map from commands to the files that render them.
  */
 function typedSectionRendersContent(
   scope: string,
@@ -1727,6 +1726,7 @@ function typedSectionRendersContent(
   hasGlobalOptions: boolean,
   excludeOptionNames: ReadonlySet<string> | undefined,
   outputPath: string,
+  fileMap: Record<string, string>,
   rootDocPath: string | undefined,
 ): boolean {
   const rawSection = generateCommandSection(
@@ -1734,7 +1734,7 @@ function typedSectionRendersContent(
     allCommands,
     render,
     outputPath,
-    undefined,
+    fileMap,
     rootDocPath,
     hasGlobalOptions,
     ignores,
@@ -2846,75 +2846,6 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
       ? templateGlobalOptionsProviderPaths[0]
       : undefined;
 
-  if (hasTargetCommands) {
-    // Same global options context as the generation loop below, except that the options that
-    // rootDoc.globalOptions strips from every command are excluded here as well because that
-    // strip runs after this check.
-    const placementRenderer = createCommandRenderer({ ...format });
-    for (const [outputPath, meta] of activeTemplateMeta) {
-      const globalOptionsReachable =
-        (rootDoc !== undefined && globalOptionDefinitions.size > 0) ||
-        meta.emitsGlobalOptions ||
-        templateGlobalOptionsProviderPath !== undefined;
-      const excludeOptionNames = new Set(globalOptionDefinitions.keys());
-      if (globalOptionsReachable) {
-        for (const name of templateGlobalOptionFields.keys()) {
-          excludeOptionNames.add(name);
-        }
-      }
-      const exclusions = templateExclusions.get(outputPath) ?? createTemplateExclusions(new Set());
-      for (const { scope, type } of meta.typedPlacements) {
-        if (
-          typedSectionRendersContent(
-            scope,
-            type,
-            allCommands,
-            placementRenderer,
-            ignores,
-            exclusions,
-            globalOptionsReachable && templateGlobalOptionFields.size > 0,
-            excludeOptionNames.size > 0 ? excludeOptionNames : undefined,
-            outputPath,
-            meta.emitsGlobalOptions
-              ? outputPath
-              : (rootDoc?.path ?? templateGlobalOptionsProviderPath),
-          )
-        ) {
-          meta.renderedScopes.push(scope);
-        }
-      }
-    }
-    const unplaced = findUnplacedTargetCommands(
-      targetCommands,
-      allCommands,
-      ignores,
-      files,
-      templateMeta,
-      templateExclusions,
-    );
-    if (unplaced.length > 0) {
-      const missingTemplates = templateEntries
-        .filter(([outputPath]) => templateContents.get(outputPath) === null)
-        .map(([, templatePath]) => templatePath);
-      const skippedTemplateErrors = Array.from(templateValidationErrors.values()).flat();
-      throw new Error(
-        [
-          `Commands under targetCommands are rendered by no file or template: ${unplaced.map(describeUnplacedCommand).join(", ")}.`,
-          "Render each with a whole-command or section placeholder in a template or with a files entry, leave it out with ignores or with politty.exclude in every template that has a placeholder of its parent, or remove it from targetCommands.",
-          ...(missingTemplates.length > 0
-            ? [`Template sources not found: ${missingTemplates.join(", ")}`]
-            : []),
-          ...(skippedTemplateErrors.length > 0
-            ? [
-                "Errors in templates skipped because they render nothing under targetCommands:",
-                ...skippedTemplateErrors,
-              ]
-            : []),
-        ].join("\n"),
-      );
-    }
-  }
-
   // Validate global option compatibility across ALL documented commands (files + template scopes),
   // then strip global options from command option tables. Both steps must happen before the files
   // loop and the template generation loop so that generated sections use the stripped options.
@@ -2989,6 +2920,73 @@ export async function generateDoc(config: GenerateDocConfig): Promise<GenerateDo
   }
   for (const [scope, { outputPath }] of templateOwners) {
     setOwn(templateFileMap, scope, outputPath);
+  }
+
+  if (hasTargetCommands) {
+    // Rendered with the context the generation loop below uses for each output, and before any
+    // output is written.
+    const placementRenderer = createCommandRenderer({ ...format });
+    for (const [outputPath, meta] of activeTemplateMeta) {
+      const globalOptionsReachable =
+        (rootDoc !== undefined && globalOptionDefinitions.size > 0) ||
+        meta.emitsGlobalOptions ||
+        templateGlobalOptionsProviderPath !== undefined;
+      const excludeOptionNames =
+        globalOptionsReachable && templateGlobalOptionFields.size > 0
+          ? new Set(templateGlobalOptionFields.keys())
+          : undefined;
+      const exclusions = templateExclusions.get(outputPath) ?? createTemplateExclusions(new Set());
+      for (const { scope, type } of meta.typedPlacements) {
+        if (
+          typedSectionRendersContent(
+            scope,
+            type,
+            allCommands,
+            placementRenderer,
+            ignores,
+            exclusions,
+            excludeOptionNames !== undefined,
+            excludeOptionNames,
+            outputPath,
+            templateFileMap,
+            meta.emitsGlobalOptions
+              ? outputPath
+              : (rootDoc?.path ?? templateGlobalOptionsProviderPath),
+          )
+        ) {
+          meta.renderedScopes.push(scope);
+        }
+      }
+    }
+    const unplaced = findUnplacedTargetCommands(
+      targetCommands,
+      allCommands,
+      ignores,
+      files,
+      templateMeta,
+      templateExclusions,
+    );
+    if (unplaced.length > 0) {
+      const missingTemplates = templateEntries
+        .filter(([outputPath]) => templateContents.get(outputPath) === null)
+        .map(([, templatePath]) => templatePath);
+      const skippedTemplateErrors = Array.from(templateValidationErrors.values()).flat();
+      throw new Error(
+        [
+          `Commands under targetCommands are rendered by no file or template: ${unplaced.map(describeUnplacedCommand).join(", ")}.`,
+          "Render each with a whole-command or section placeholder in a template or with a files entry, leave it out with ignores or with politty.exclude in every template that has a placeholder of its parent, or remove it from targetCommands.",
+          ...(missingTemplates.length > 0
+            ? [`Template sources not found: ${missingTemplates.join(", ")}`]
+            : []),
+          ...(skippedTemplateErrors.length > 0
+            ? [
+                "Errors in templates skipped because they render nothing under targetCommands:",
+                ...skippedTemplateErrors,
+              ]
+            : []),
+        ].join("\n"),
+      );
+    }
   }
 
   const results: GenerateDocResult["files"] = [];
