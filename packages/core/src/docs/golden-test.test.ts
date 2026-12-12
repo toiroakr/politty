@@ -5464,6 +5464,10 @@ ${argsContent}
           "only a template that does not render its parent excludes it",
           { rootExclude: ["command:config"] },
         ],
+        [
+          "its only section placeholder renders nothing",
+          { parentExtra: "{{politty:command:config:set:examples}}" },
+        ],
       ])("rejects a descendant when %s", async (_name, splitCase) => {
         const error = await generateSplitConfig(splitCase).catch((e: unknown) => e);
 
@@ -5473,6 +5477,31 @@ ${argsContent}
         expect((error as Error).message).not.toContain("Template sources not found");
         expect((error as Error).message).not.toContain("Errors in templates skipped");
         expect(fs.existsSync(path.join(testDir, "config.md"))).toBe(false);
+      });
+
+      it("names the templates that still place a command another template excludes", async () => {
+        vi.stubEnv(UPDATE_GOLDEN_ENV, "true");
+        const excludingTemplate = path.join(testDir, "excluding-template.md");
+        const placingTemplate = path.join(testDir, "placing-template.md");
+        fs.writeFileSync(
+          excludingTemplate,
+          `${frontMatter(["command:config:set"])}{{politty:command:config}}\n`,
+        );
+        fs.writeFileSync(placingTemplate, "{{politty:command:config:usage}}\n");
+        const excludingOutput = path.join(testDir, "excluding.md");
+        const placingOutput = path.join(testDir, "placing.md");
+
+        const error = await generateDoc({
+          command: testCommand,
+          templates: { [excludingOutput]: excludingTemplate, [placingOutput]: placingTemplate },
+          ignores: [],
+          targetCommands: ["config"],
+        }).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain(
+          `"config set" (excluded in ${excludingOutput}, but still placed by ${placingOutput}; add politty.exclude there)`,
+        );
       });
 
       it("names the errors of templates skipped for rendering nothing under the targets", async () => {
