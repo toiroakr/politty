@@ -194,7 +194,7 @@ snapshots:
 		".": {
 			"devDependencies": {
 				"@changesets/cli": "3.1.0",
-				"@loculus/rolldown": "0.3.2",
+				"@loculus/rolldown": "0.3.3",
 				"@quansync/fs": "1.1.0",
 				"@types/node": "26.6.11",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
@@ -257,7 +257,7 @@ snapshots:
 				"@politty/core": "workspace:*",
 				"@types/node": "26.6.11",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
-				"loculus": "0.4.2",
+				"loculus": "0.4.3",
 				"tsdown": "0.23.8",
 				"typescript": "7.0.2",
 			},
@@ -1127,13 +1127,13 @@ snapshots:
 			},
 		},
 
-		"@loculus/rolldown@0.3.2": {
-			"integrity": "sha512-Tz7Bc/HlvjvUHgI9iqE8q85hIThW0dhZPxoF7+sjceMwo0iL2Xp9AqylUA6tb23nTTykIldg/v/KLf4enOAwOw==",
+		"@loculus/rolldown@0.3.3": {
+			"integrity": "sha512-Nic0ujm8b2Vzbr4YYIrL/H2SGdx6RbvNFdhKtuatu/JQJwFMejSm7Aaaye41aeF15JqmgkyknJ0z75JOFdtUQA==",
 			"engines": {"node": ">=22.18.0"},
 			"peerDependencies": {
 				"loculus": {
-					"specifier": "^0.4.2",
-					"version": "0.4.2",
+					"specifier": "^0.4.3",
+					"version": "0.4.3",
 				},
 				"rolldown": {
 					"specifier": ">=1.2.13 <2",
@@ -3280,8 +3280,8 @@ snapshots:
 			},
 		},
 
-		"loculus@0.4.2": {
-			"integrity": "sha512-mBDhrnAAK1dShvHT8Co+0D9ijeeN0fI74SHakNYjvhJy+Qt5t3QK3TNTxH/zpeZTsq1C9ggO1j8pK3TUU8zJWg==",
+		"loculus@0.4.3": {
+			"integrity": "sha512-A2ooCWy1mLqrk57zplSnXw+SJpyEqY57KNyQ5B8BvvU0VFUuPop5PSIt6Qeu97rCmrV1UcKzeS90i5y0LApQWA==",
 			"engines": {"node": ">=22.18.0"},
 		},
 
