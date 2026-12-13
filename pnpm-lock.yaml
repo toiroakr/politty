@@ -200,7 +200,7 @@ snapshots:
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"@vitest/coverage-v8": "5.1.2",
 				"fast-check": "4.11.0",
-				"knip": "6.51.1",
+				"knip": "6.52.0",
 				"lefthook": "2.3.1",
 				"organize-imports-cli": "1.0.3",
 				"oxfmt": "0.81.0",
@@ -3039,8 +3039,8 @@ snapshots:
 			"integrity": "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==",
 		},
 
-		"knip@6.51.1": {
-			"integrity": "sha512-708u8ARC50tYA/dwMrLFWwD7LeD/FQOX7uO8p2Ms9pY0xHSUtpinClv5laFTPj9dig1uHOrHKNAexOA6bADl0w==",
+		"knip@6.52.0": {
+			"integrity": "sha512-GAYxjBb/id8DnnXigY3sPDdl+933Gf3urGPcrH6eHWEVThtHDSl6MrrOfn8lnnmJ+0a8903FqTDbZQsKwskKYg==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
