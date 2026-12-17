@@ -196,7 +196,7 @@ snapshots:
 				"@changesets/cli": "3.1.0",
 				"@loculus/rolldown": "0.3.3",
 				"@quansync/fs": "1.1.0",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"@vitest/coverage-v8": "5.1.2",
 				"fast-check": "4.11.0",
@@ -230,7 +230,7 @@ snapshots:
 			"devDependencies": {
 				"@clack/prompts": "1.2.0",
 				"@inquirer/prompts": "9.0.0",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"detect-agent": "1.2.0",
 				"tsrs": "0.22.0-ts7.1.0-beta",
 				"typescript": "7.1.0-dev.20261202.1",
@@ -255,7 +255,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@politty/core": "workspace:*",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"loculus": "0.4.3",
 				"tsdown": "0.23.9",
@@ -276,7 +276,7 @@ snapshots:
 				"@politty/zod": "workspace:^",
 			},
 			"devDependencies": {
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"tsdown": "0.23.9",
 				"typescript": "7.0.2",
@@ -301,7 +301,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@politty/core": "workspace:*",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"tsdown": "0.23.9",
 				"typescript": "7.0.2",
@@ -326,7 +326,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@politty/core": "workspace:*",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"tsdown": "0.23.9",
 				"typescript": "7.0.2",
@@ -352,7 +352,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@politty/core": "workspace:*",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"tsdown": "0.23.9",
 				"typescript": "7.0.2",
@@ -377,7 +377,7 @@ snapshots:
 			},
 			"devDependencies": {
 				"@politty/core": "workspace:*",
-				"@types/node": "26.6.11",
+				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"tsdown": "0.23.9",
 				"typescript": "7.0.2",
@@ -866,7 +866,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -884,7 +884,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -900,7 +900,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -922,7 +922,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -939,7 +939,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -955,7 +955,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -976,7 +976,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -992,7 +992,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1008,7 +1008,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1025,7 +1025,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1049,7 +1049,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1065,7 +1065,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1082,7 +1082,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -1100,7 +1100,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": ">=18",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 			},
@@ -2192,8 +2192,8 @@ snapshots:
 			"integrity": "sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==",
 		},
 
-		"@types/node@26.6.11": {
-			"integrity": "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==",
+		"@types/node@26.6.12": {
+			"integrity": "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==",
 			"dependencies": {
 				"undici-types": "8.9.0",
 			},
@@ -3747,7 +3747,7 @@ snapshots:
 			"peerDependencies": {
 				"@types/node": {
 					"specifier": "^20.19.0 || >=22.12.0",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 				"@vitejs/devtools": {
@@ -3826,7 +3826,7 @@ snapshots:
 				},
 				"@types/node": {
 					"specifier": "^22.0.0 || >=24.0.0",
-					"version": "26.6.11",
+					"version": "26.6.12",
 					"optional": true,
 				},
 				"@vitest/browser-playwright": {
