@@ -1,5 +1,13 @@
 # @politty/valibot
 
+## 0.10.1
+
+### Patch Changes
+
+- f89ece5: chore(deps): update dependency @inquirer/prompts to v8.8.2
+- b6ca186: fix(deps): update dependency @inquirer/prompts to v9
+- f4af30e: chore(deps): update dependency @types/node to v26.6.12
+
 ## 0.10.0
 
 ### Minor Changes
