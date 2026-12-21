@@ -50,7 +50,14 @@ describe("a value option given no value", () => {
   });
 
   it("refuses an empty value for a number", async () => {
-    for (const argv of [["--limit="], ["-l="], ["--limit", ""]]) {
+    for (const argv of [
+      ["--limit="],
+      ["-l="],
+      ["--limit", ""],
+      ["--limit= "],
+      ["--limit", " "],
+      ["--limit=\t"],
+    ]) {
       const result = await refused(argv);
 
       expect(result).toMatchObject({ success: false, exitCode: 2 });
@@ -96,6 +103,60 @@ describe("a value option given no value", () => {
     await runCommand(withEnv, []);
 
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ limit: 7 }));
+  });
+
+  describe("in a union", () => {
+    const union = (a: z.ZodObject, b: z.ZodObject) =>
+      defineCommand({ name: "u", args: z.union([a, b]), run });
+
+    it("takes an empty value that another option reads as a string", async () => {
+      const cmd = union(
+        z.object({ limit: arg(z.coerce.number().positive()) }),
+        z.object({ limit: arg(z.string()) }),
+      );
+
+      const result = await runCommand(cmd, ["--limit="]);
+
+      expect(result.success).toBe(true);
+      expect(run).toHaveBeenCalledWith({ limit: "" });
+    });
+
+    it("still refuses an empty value when every option reads a number", async () => {
+      const cmd = union(
+        z.object({ limit: arg(z.coerce.number()) }),
+        z.object({ limit: arg(z.coerce.number().positive()), extra: arg(z.string()) }),
+      );
+      using _error = spyOnConsoleError();
+
+      const result = await runCommand(cmd, ["--limit="]);
+
+      expect(result).toMatchObject({ success: false, exitCode: 2 });
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("refuses a missing value when no option reads a boolean", async () => {
+      const cmd = union(
+        z.object({ limit: arg(z.coerce.number()) }),
+        z.object({ limit: arg(z.string()) }),
+      );
+      using _error = spyOnConsoleError();
+
+      const result = await runCommand(cmd, ["--limit"]);
+
+      expect(result).toMatchObject({ success: false, exitCode: 2 });
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("still passes a missing value to an option that reads a boolean", async () => {
+      const cmd = union(
+        z.object({ limit: arg(z.coerce.number()) }),
+        z.object({ limit: arg(z.literal(true)) }),
+      );
+
+      const result = await runCommand(cmd, ["--limit"]);
+
+      expect(result.success).toBe(true);
+    });
   });
 
   describe("where `true` is a value the schema accepts", () => {
