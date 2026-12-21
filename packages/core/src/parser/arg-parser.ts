@@ -517,12 +517,15 @@ export function scanInformationalFlags(
  * at the end, or before another option) gives `true`, and the last of repeated
  * options wins unless the field is an array.
  *
- * Because the command is not known, an option the command itself defines with
- * the same name or alias is still read as the global one (`-p 8080` is
- * `{ profile: "8080" }` even when the command's `port` has the alias `-p`), where
- * a full parse gives the command's own option precedence. Use it to decide what
- * to do before the command is resolved, and read the validated global options
- * from the command run.
+ * Because the command is not known, a token after the subcommand name that
+ * the command defines with the same alias as a global option is still read as
+ * the global one (`deploy -p 8080` is `{ profile: "8080" }` even when the
+ * command's `port` has the alias `-p`), where a full parse gives it to the
+ * command. A token before the subcommand name is the global option in both
+ * (`-p 8080 deploy`). A field name declared in both the global and the command
+ * schema is rejected by a full parse, not overridden. Use it to decide what to
+ * do before the command is resolved, and read the validated global options from
+ * the command run.
  *
  * @param argv - Tokens after the executable and script path, such as `process.argv.slice(2)`
  * @param globalExtracted - Global fields, from `extractFields`

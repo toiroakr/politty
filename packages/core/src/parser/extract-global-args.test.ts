@@ -75,7 +75,7 @@ describe("extractGlobalArgs (public)", () => {
     });
   });
 
-  it("reads an option the command shares with the globals as the global one", () => {
-    expect(extractGlobalArgs(["-p", "8080"], globals)).toEqual({ profile: "8080" });
+  it("reads a token that shares an alias with the command as the global option", () => {
+    expect(extractGlobalArgs(["deploy", "-p", "8080"], globals)).toEqual({ profile: "8080" });
   });
 });

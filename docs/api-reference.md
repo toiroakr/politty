@@ -392,7 +392,7 @@ function extractGlobalArgs(
 - Short-option bundles (`-je .env`), attached values (`-pNAME`) and negation spellings (`--noJson`) are read as the parser reads them.
 - Nothing after `--` is read, and tokens that are not global options are ignored.
 - The result is the raw parse: no schema validation, no defaults and no type coercion. An option that is not given has no key, `["--port", "5"]` gives `{ port: "5" }`, and an option that takes a value but is given none gives `true`.
-- Because the command is not known, an option the command defines with the same name or alias as a global one is still read as the global one. A full parse gives the command's own option precedence.
+- Because the command is not known, a token after the subcommand name is read as the global option even when the command defines the same alias (`deploy -p 8080` is `{ profile: "8080" }` when the global `profile` and the command's `port` both have the alias `-p`); a full parse gives it to the command. A token before the subcommand name is the global option in both (`-p 8080 deploy`). A field name declared in both schemas is rejected by a full parse.
 
 #### Example
 
