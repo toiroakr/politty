@@ -30,6 +30,54 @@ describe("ArgParser", () => {
       expect(result.options["no-cache"]).toBe(true);
     });
 
+    describe("missingValues in direct parseArgv usage", () => {
+      const table = {
+        valueFlags: new Set(["limit", "tag"]),
+        booleanFlags: new Set(["yes"]),
+        aliasMap: new Map([["l", "limit"]]),
+        arrayFlags: new Set(["tag"]),
+      };
+
+      it.each([
+        [["--limit"], ["limit"]],
+        [["--limit", "--yes"], ["limit"]],
+        [["-l"], ["limit"]],
+        [["-yl"], ["limit"]],
+        [
+          ["--limit", "--limit", "--tag"],
+          ["limit", "tag"],
+        ],
+      ])("names the value options %j was given no value for", (argv, expected) => {
+        const result = parseArgv(argv, table);
+
+        expect(result.missingValues).toEqual(expected);
+        for (const name of expected) {
+          expect([result.options[name]].flat()).toContain(true);
+        }
+      });
+
+      it.each([
+        [["--limit", "5"]],
+        [["--limit=5"]],
+        [["--limit="]],
+        [["-l5"]],
+        [["--limit", "--limit", "5"]],
+        [["--yes"]],
+        [["--limit", "-5"]],
+        [["--tag", "a", "--tag", "b"]],
+      ])("names nothing for %j", (argv) => {
+        expect(parseArgv(argv, table)).not.toHaveProperty("missingValues");
+      });
+
+      it("leaves an option that is not a value option out", () => {
+        expect(parseArgv(["--verbose"])).toEqual({
+          options: { verbose: true },
+          positionals: [],
+          rest: [],
+        });
+      });
+    });
+
     it("should not consume positionals after disabled --no-flag in direct parseArgv usage", () => {
       const result = parseArgv(["--no-cache", "input.txt"], {
         booleanFlags: new Set(["cache"]),

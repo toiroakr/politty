@@ -79,9 +79,9 @@ describe("@politty/valibot dist runtime", () => {
     expect(ok.result).toBe("hello world!");
 
     // Validation errors must keep the valibot adapter's rich messages.
-    const bad = await runCommand(cmd, ["--name"]);
+    const bad = await runCommand(cmd, ["--name", "world", "--loud=maybe"]);
     expect(bad.success).toBe(false);
-    expect(String(bad.error?.message)).toContain("Expected string");
+    expect(String(bad.error?.message)).toContain("Expected boolean");
   });
 
   it("exposes every documented subpath entry from dist", async () => {

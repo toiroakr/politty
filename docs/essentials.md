@@ -112,6 +112,7 @@ args: z.object({
 ```
 
 - **Boolean flags**: Their presence alone is treated as `true` (e.g., `--verbose`).
+- **Value options**: A string or number option given no value (`--limit`, or `--limit --yes`) fails with `Option --limit requires a value.`. An empty value (`--limit=`) fails for a number and is an empty string for a string. Options that accept `true`, such as a `z.literal(true)` flag or a union with a boolean, are not affected. Array options and options declared in `globalArgs` are not checked yet.
 - **Aliases**: Use `alias` to define short forms like `-v`. Multi-character entries become additional long options (e.g. `alias: "to-be"` accepts both `--tobe` and `--to-be`). Pass an array to combine short and long aliases: `alias: ["v", "loud"]`.
 - **Hidden aliases**: Use `hiddenAlias` for names the parser should accept but that should not appear in help, generated docs, or shell completion (typical use: legacy or deprecated names).
 - **Default values**: Use Zod's `.default()` to set fallback values.

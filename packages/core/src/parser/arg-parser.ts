@@ -24,6 +24,7 @@ import {
   mergeWithPositionals,
   parseArgv,
   positionalSlotFields,
+  type ParsedArgv,
 } from "./argv-parser.js";
 import { coerceEnvValue } from "./coerce-boolean.js";
 import {
@@ -72,6 +73,8 @@ export interface ParseResult {
   rawGlobalArgs?: Record<string, unknown> | undefined;
   /** Names of fields in `rawArgs` whose value came from `field.env` rather than the CLI */
   envFallbackFields?: Set<string> | undefined;
+  /** Messages for options of the command given no value, or an empty one where a number is read */
+  valueErrors?: string[] | undefined;
 }
 
 /**
@@ -347,7 +350,29 @@ export function parseArgs(
     positionalSlotFields: positionalSlotFields(argvFields, parsed.options),
     rawGlobalArgs,
     envFallbackFields,
+    valueErrors: valueOptionErrors(parsed, argvFields),
   };
+}
+
+/**
+ * Options of a string or number field that argv left without a value, which
+ * `parseArgv` reads as `true`, and an empty value for a number, which a
+ * coercing schema reads as 0. Fields of other types may take `true`, and
+ * arrays are left alone because their element type is not known here.
+ */
+function valueOptionErrors(parsed: ParsedArgv, extracted: ExtractedFields): string[] {
+  const errors: string[] = [];
+  for (const field of extracted.fields) {
+    if (!field.named) continue;
+    const option = `--${field.cliName}`;
+    if (field.type !== "string" && field.type !== "number") continue;
+    if (parsed.missingValues?.includes(field.name)) {
+      errors.push(`Option ${option} requires a value.`);
+    } else if (field.type === "number" && parsed.options[field.name] === "") {
+      errors.push(`Option ${option} requires a number, but its value is empty.`);
+    }
+  }
+  return errors;
 }
 
 /**
