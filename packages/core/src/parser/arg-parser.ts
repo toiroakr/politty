@@ -562,8 +562,35 @@ export function scanInformationalFlags(
 }
 
 /**
- * Read the global options from argv without a command, wherever they sit
- * relative to a subcommand name. Nothing after `--` is read.
+ * Read the global options from argv without knowing the command, wherever they
+ * sit relative to a subcommand name. Nothing after `--` is read, and tokens
+ * that are not global options are ignored.
+ *
+ * The result is the raw parse of the tokens: no schema validation, no defaults
+ * and no schema-level coercion. An option that is not given has no key,
+ * `["--n", "5"]` gives `{ n: "5" }`, an option that takes a value but is given
+ * none (`--profile` at the end, or before another option) gives `true`, and the
+ * last of repeated options wins unless the field is an array. Only an explicit
+ * boolean literal is normalized (`--json=false` gives `{ json: false }`).
+ *
+ * A short-option bundle is read only when every letter in it is a global option
+ * (letters taken as an attached value, as `x` in `-ex`, are not option letters);
+ * otherwise the whole bundle is ignored, so `-xj` gives `{}` where `-x -j` gives
+ * `{ json: true }`.
+ *
+ * Because the command is not known, a token after the subcommand name that
+ * the command defines with the same alias as a global option is still read as
+ * the global one (`deploy -p 8080` is `{ profile: "8080" }` even when the
+ * command's `port` has the alias `-p`), where a full parse gives it to the
+ * command. A token before the subcommand name is the global option in both
+ * (`-p 8080 deploy`). A field name declared in both the global and the command
+ * schema is rejected by a full parse, not overridden. Use it to decide what to
+ * do before the command is resolved, and read the validated global options from
+ * the command run.
+ *
+ * @param argv - Tokens after the executable and script path, such as `process.argv.slice(2)`
+ * @param globalExtracted - Global fields, from `extractFields`
+ * @returns The global options present in argv, by field name
  */
 export function extractGlobalArgs(
   argv: readonly string[],
