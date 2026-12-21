@@ -1332,6 +1332,16 @@ async function runCommandInternal<TResult = unknown>(
       return result as RunResult<TResult>;
     }
 
+    if (parseResult.valueErrors && parseResult.valueErrors.length > 0) {
+      collector?.stop();
+      return {
+        success: false,
+        error: new Error(parseResult.valueErrors.join("\n")),
+        exitCode: USAGE_ERROR_EXIT_CODE,
+        logs: getCurrentLogs(),
+      };
+    }
+
     let argsToValidate = parseResult.rawArgs;
     // Snapshot the keys the parser supplied (CLI or env) before a prompt
     // resolver runs: a resolver may answer by mutating `rawArgs` in place,

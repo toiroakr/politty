@@ -24,6 +24,7 @@ import {
   mergeWithPositionals,
   parseArgv,
   positionalSlotFields,
+  type ParsedArgv,
 } from "./argv-parser.js";
 import { coerceEnvValue } from "./coerce-boolean.js";
 import {
@@ -72,6 +73,8 @@ export interface ParseResult {
   rawGlobalArgs?: Record<string, unknown> | undefined;
   /** Names of fields in `rawArgs` whose value came from `field.env` rather than the CLI */
   envFallbackFields?: Set<string> | undefined;
+  /** Messages for options of the command given no value, or an empty one where a number is read */
+  valueErrors?: string[] | undefined;
 }
 
 /**
@@ -347,7 +350,59 @@ export function parseArgs(
     positionalSlotFields: positionalSlotFields(argvFields, parsed.options),
     rawGlobalArgs,
     envFallbackFields,
+    valueErrors: valueErrorsFor(extracted, commandArgv, () =>
+      valueOptionErrors(parsed, argvFields),
+    ),
   };
+}
+
+/**
+ * A union takes the input when any of its options does, so an error counts
+ * only when every option raises it: `--limit=` is an empty number for one
+ * option but a valid empty string for another. Reading argv with each option's
+ * own definitions keeps the error from depending on which option the tokens
+ * were read with.
+ */
+function valueErrorsFor(
+  extracted: ExtractedFields,
+  argv: string[],
+  ofSelected: () => string[],
+): string[] {
+  if (!extracted.unionOptions) return ofSelected();
+  const perOption = extracted.unionOptions.map((option) =>
+    valueErrorsFor(option, argv, () =>
+      valueOptionErrors(parseArgv(argv, buildParserOptions(option)), option),
+    ),
+  );
+  return perOption.reduce<string[]>(
+    (common, errors) => common.filter((e) => errors.includes(e)),
+    perOption[0] ?? [],
+  );
+}
+
+/**
+ * Options of a string or number field that argv left without a value, which
+ * `parseArgv` reads as `true`, and an empty value for a number, which a
+ * coercing schema reads as 0, as it does a value of only spaces. Fields of other types may take `true`, and
+ * arrays are left alone because their element type is not known here.
+ */
+function valueOptionErrors(parsed: ParsedArgv, extracted: ExtractedFields): string[] {
+  const errors: string[] = [];
+  for (const field of extracted.fields) {
+    if (!field.named) continue;
+    const option = `--${field.cliName}`;
+    if (field.type !== "string" && field.type !== "number") continue;
+    if (parsed.missingValues?.includes(field.name)) {
+      errors.push(`Option ${option} requires a value.`);
+    } else if (field.type === "number" && isBlank(parsed.options[field.name])) {
+      errors.push(`Option ${option} requires a number, but its value is empty.`);
+    }
+  }
+  return errors;
+}
+
+function isBlank(value: unknown): boolean {
+  return typeof value === "string" && value.trim() === "";
 }
 
 /**

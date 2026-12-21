@@ -17,6 +17,12 @@ export interface ParsedArgv {
   positionals: string[];
   /** Arguments after -- */
   rest: string[];
+  /**
+   * Value options (`valueFlags`) that were given no value, by option name. Each
+   * still holds `true` in `options`; a later value for the same option removes
+   * its name. Absent when there are none.
+   */
+  missingValues?: string[];
 }
 
 /**
@@ -168,6 +174,7 @@ export function parseArgv(argv: string[], options: ParserOptions = {}): ParsedAr
 
   let i = 0;
   let stopParsing = false;
+  const missingValues = new Set<string>();
 
   const setOption = (name: string, value: unknown) => {
     // Resolve alias
@@ -185,6 +192,7 @@ export function parseArgv(argv: string[], options: ParserOptions = {}): ParsedAr
       }
     } else {
       result.options[resolvedName] = value;
+      if (value !== true) missingValues.delete(resolvedName);
     }
   };
 
@@ -199,6 +207,8 @@ export function parseArgv(argv: string[], options: ParserOptions = {}): ParsedAr
     } else {
       // No value provided, treat as true
       setOption(name, true);
+      const resolvedName = aliasMap.get(name) ?? name;
+      if (valueFlags.has(resolvedName)) missingValues.add(resolvedName);
       i++;
     }
   };
@@ -309,6 +319,7 @@ export function parseArgv(argv: string[], options: ParserOptions = {}): ParsedAr
     i++;
   }
 
+  if (missingValues.size > 0) result.missingValues = [...missingValues];
   return result;
 }
 

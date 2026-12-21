@@ -56,7 +56,7 @@ describe("politty alias runtime", () => {
     expect(ok.result).toBe("hello world!");
 
     // Validation errors must keep the zod adapter's rich messages.
-    const bad = await runCommand(cmd, ["--name"]);
+    const bad = await runCommand(cmd, ["--loud"]);
     expect(bad.success).toBe(false);
     expect(String(bad.error?.message)).toContain("expected string");
   });
