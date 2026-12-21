@@ -378,6 +378,41 @@ const extracted = extractFields(schema);
 
 ---
 
+### `extractGlobalArgs`
+
+Reads the global options from `argv` without knowing the command, wherever they sit relative to a subcommand name. Use it when something has to be decided before the command is resolved, such as the output format of an argument error or which profile to load.
+
+```typescript
+function extractGlobalArgs(
+  argv: readonly string[],
+  globalExtracted: ExtractedFields,
+): Record<string, unknown>;
+```
+
+- Short-option bundles (`-je .env`), attached values (`-pNAME`) and negation spellings (`--noJson`) are read as the parser reads them.
+- Nothing after `--` is read, and tokens that are not global options are ignored.
+- The result is the raw parse: no schema validation, no defaults and no type coercion. An option that is not given has no key, `["--port", "5"]` gives `{ port: "5" }`, and an option that takes a value but is given none gives `true`.
+- Because the command is not known, an option the command defines with the same name or alias as a global one is still read as the global one. A full parse gives the command's own option precedence.
+
+#### Example
+
+```typescript
+import { z } from "zod";
+import { arg, extractFields, extractGlobalArgs } from "politty";
+
+const globalArgs = extractFields(
+  z.object({
+    json: arg(z.boolean().optional(), { alias: "j", description: "Print JSON" }),
+    profile: arg(z.string().optional(), { alias: "p", description: "Profile" }),
+  }),
+);
+
+extractGlobalArgs(["deploy", "-jp", "dev", "--", "--json"], globalArgs);
+// => { json: true, profile: "dev" }
+```
+
+---
+
 ### `enableCompileCache`
 
 Enables the Node.js on-disk compile cache (V8 code cache) for the current process. Every politty package exports it from its own dependency-free `compile-cache` subpath, so a minimal bin shim can call it before the real CLI graph is imported — import it from the package your CLI depends on. Never throws; no-ops on runtimes without `module.enableCompileCache` (Node.js < 22.8.0). The `NODE_COMPILE_CACHE` environment variable always takes precedence over the derived directory.
@@ -2175,6 +2210,7 @@ export {
   type ResolvedFieldMeta,
   type UnknownKeysMode,
 } from "./core/schema-extractor.js";
+export { extractGlobalArgs } from "./parser/arg-parser.js";
 
 // Utilities
 export {

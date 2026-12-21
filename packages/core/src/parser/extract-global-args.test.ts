@@ -49,4 +49,33 @@ describe("extractGlobalArgs (public)", () => {
       profile: "NAME",
     });
   });
+
+  describe("the result is the raw parse of the tokens", () => {
+    it("has no key for an option that is not given", () => {
+      expect(extractGlobalArgs([], globals)).toEqual({});
+    });
+
+    it("keeps a value as the text it was written as", () => {
+      const withNumber = extractFields(
+        z.object({ port: arg(z.coerce.number().optional(), { description: "port" }) }),
+      );
+      expect(extractGlobalArgs(["--port", "5"], withNumber)).toEqual({ port: "5" });
+    });
+
+    it("gives true to an option that takes a value but is given none", () => {
+      expect(extractGlobalArgs(["--profile"], globals)).toEqual({ profile: true });
+      expect(extractGlobalArgs(["--profile", "--verbose"], globals)).toEqual({
+        profile: true,
+        verbose: true,
+      });
+    });
+
+    it("lets the last of a repeated option win", () => {
+      expect(extractGlobalArgs(["--profile=a", "-p", "b"], globals)).toEqual({ profile: "b" });
+    });
+  });
+
+  it("reads an option the command shares with the globals as the global one", () => {
+    expect(extractGlobalArgs(["-p", "8080"], globals)).toEqual({ profile: "8080" });
+  });
 });
