@@ -512,10 +512,16 @@ export function scanInformationalFlags(
  * that are not global options are ignored.
  *
  * The result is the raw parse of the tokens: no schema validation, no defaults
- * and no type coercion. An option that is not given has no key, `["--n", "5"]`
- * gives `{ n: "5" }`, an option that takes a value but is given none (`--profile`
- * at the end, or before another option) gives `true`, and the last of repeated
- * options wins unless the field is an array.
+ * and no schema-level coercion. An option that is not given has no key,
+ * `["--n", "5"]` gives `{ n: "5" }`, an option that takes a value but is given
+ * none (`--profile` at the end, or before another option) gives `true`, and the
+ * last of repeated options wins unless the field is an array. Only an explicit
+ * boolean literal is normalized (`--json=false` gives `{ json: false }`).
+ *
+ * A short-option bundle is read only when every letter in it is a global option
+ * (letters taken as an attached value, as `x` in `-ex`, are not option letters);
+ * otherwise the whole bundle is ignored, so `-xj` gives `{}` where `-x -j` gives
+ * `{ json: true }`.
  *
  * Because the command is not known, a token after the subcommand name that
  * the command defines with the same alias as a global option is still read as

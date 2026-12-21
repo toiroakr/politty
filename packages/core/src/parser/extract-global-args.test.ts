@@ -70,6 +70,16 @@ describe("extractGlobalArgs (public)", () => {
       });
     });
 
+    it("normalizes an explicit boolean literal and nothing else", () => {
+      expect(extractGlobalArgs(["--json=false"], globals)).toEqual({ json: false });
+    });
+
+    it("ignores a whole bundle that has a letter that is not a global option", () => {
+      expect(extractGlobalArgs(["-xj"], globals)).toEqual({});
+      expect(extractGlobalArgs(["-x", "-j"], globals)).toEqual({ json: true });
+      expect(extractGlobalArgs(["-ex"], globals)).toEqual({ envFile: "x" });
+    });
+
     it("lets the last of a repeated option win", () => {
       expect(extractGlobalArgs(["--profile=a", "-p", "b"], globals)).toEqual({ profile: "b" });
     });
