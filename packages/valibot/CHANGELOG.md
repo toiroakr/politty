@@ -1,5 +1,11 @@
 # @politty/valibot
 
+## 0.10.2
+
+### Patch Changes
+
+- c5232f6: Export `extractGlobalArgs(argv, extractedGlobalFields)`, which reads the global options from a command line without knowing the command, wherever they sit relative to a subcommand name, and ignores everything after `--`. A program that has to read `--json`, `--profile` or `--env-file` before it has resolved the command no longer needs its own argv scanner: it reads short-option bundles whose letters are all global options (`-je .env`), attached values (`-pNAME`) and negation spellings (`--noJson`) as the parser does.
+
 ## 0.10.1
 
 ### Patch Changes
