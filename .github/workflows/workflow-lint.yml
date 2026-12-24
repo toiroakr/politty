@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1 # v4.2.1
         with:
-          aqua_version: v2.66.1
+          aqua_version: v2.66.2
       - name: ghalint
         run: ghalint run
         env:
@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
       - uses: aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1 # v4.2.1
         with:
-          aqua_version: v2.66.1
+          aqua_version: v2.66.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
