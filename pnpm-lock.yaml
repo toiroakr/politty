@@ -200,7 +200,7 @@ snapshots:
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"@vitest/coverage-v8": "5.1.2",
 				"fast-check": "4.11.0",
-				"knip": "6.56.0",
+				"knip": "6.56.2",
 				"lefthook": "2.3.3",
 				"organize-imports-cli": "1.0.3",
 				"oxfmt": "0.83.0",
@@ -2886,8 +2886,8 @@ snapshots:
 			"integrity": "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==",
 		},
 
-		"knip@6.56.0": {
-			"integrity": "sha512-G4J4elDW07P/LHRQosNL2UZghTN+0sjYYaY0dg8e6+gbqhoddguY0oLv0gz4Eb3oUhX0cHTs2N51AInFqD0Ehg==",
+		"knip@6.56.2": {
+			"integrity": "sha512-N20BDG8LLMj8x6KdNuEmzvXvYyJO/iEeCjNwcbt4SZ4Elx3ziWPrwqwtVpoXCssAi5sqdoM+8GD3FRZyPqLjJw==",
 			"engines": {"node": "^20.19.0 || >=22.12.0"},
 			"hasBin": true,
 			"peerDependencies": {
@@ -2905,7 +2905,7 @@ snapshots:
 				"oxc-resolver": "11.25.0",
 				"picomatch": "4.0.7",
 				"smol-toml": "1.9.1",
-				"strip-json-comments": "5.1.0",
+				"strip-json-comments": "5.0.3",
 				"unbash": "6.0.6",
 				"yaml": "2.9.1",
 			},
@@ -3499,9 +3499,9 @@ snapshots:
 			"integrity": "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==",
 		},
 
-		"strip-json-comments@5.1.0": {
-			"integrity": "sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==",
-			"engines": {"node": ">=22"},
+		"strip-json-comments@5.0.3": {
+			"integrity": "sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw==",
+			"engines": {"node": ">=14.16"},
 		},
 
 		"tinybench@6.2.4": {
