@@ -486,7 +486,7 @@ describe("envFile global option", () => {
 
       expect(process.env["constructor"]).toBe("from-file");
     } finally {
-      delete process.env["constructor"];
+      Reflect.deleteProperty(process.env, "constructor");
     }
   });
 });
