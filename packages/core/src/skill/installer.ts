@@ -13,6 +13,7 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
+  type Stats,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { parseFrontmatter } from "./frontmatter.js";
@@ -233,6 +234,12 @@ export function installSkill(
   // manager hops (pnpm).
   const resolvedParent = realpathSync(canonicalParent);
   const canonicalDir = join(resolvedParent, name);
+
+  // Check every slot before clearing any, so a refusal leaves nothing half-installed.
+  assertSlotReplaceable(canonicalDir, expectedStamp);
+  for (const targetDir of agentSlots(cwd, name, canonicalDir)) {
+    assertSlotReplaceable(targetDir, expectedStamp, { restrictSymlinkTo: canonicalDir });
+  }
 
   clearInstallSlot(canonicalDir, expectedStamp);
   symlinkOrCopy({
@@ -496,11 +503,35 @@ function removeInstalledSlot(
  * Clear a slot so a new install can occupy `path`.
  *
  * - Absent → no-op.
- * - Symlink (live or broken) → unlink. In a shared-namespace slot
+ * - Symlink → unlink.
+ * - Real directory → rm -rf.
+ *
+ * Throws, through {@link assertSlotReplaceable}, for anything this CLI may not
+ * remove.
+ */
+function clearInstallSlot(
+  path: string,
+  expectedStamp: string | null,
+  options: { restrictSymlinkTo?: string } = {},
+): void {
+  const stat = assertSlotReplaceable(path, expectedStamp, options);
+  if (stat === null) return;
+  if (stat.isSymbolicLink()) {
+    unlinkSync(path);
+    return;
+  }
+  rmSync(path, { recursive: true, force: true });
+}
+
+/**
+ * Throw unless a new install may occupy `path`. Returns the slot's `lstat`, or
+ * `null` when the slot is absent.
+ *
+ * - Symlink (live or broken) → replaceable. In a shared-namespace slot
  *   (`restrictSymlinkTo` provided), only when the symlink resolves to that
  *   target; a foreign symlink at the slot throws instead of being silently
  *   replaced.
- * - Real directory whose SKILL.md carries `expectedStamp` → rm -rf. This
+ * - Real directory whose SKILL.md carries `expectedStamp` → replaceable. This
  *   is how a copy-mode install gets replaced in place by another install
  *   (symlink or copy); the ownership check guarantees we are only ever
  *   removing data we previously produced.
@@ -509,11 +540,11 @@ function removeInstalledSlot(
  *   reachable, but a programmatic caller or a hand-made legacy install
  *   surfaces as an actionable error here rather than silent data loss.
  */
-function clearInstallSlot(
+function assertSlotReplaceable(
   path: string,
   expectedStamp: string | null,
   options: { restrictSymlinkTo?: string } = {},
-): void {
+): Stats | null {
   let stat;
   try {
     stat = lstatSync(path);
@@ -522,7 +553,7 @@ function clearInstallSlot(
     // clear". Other errors (EACCES/EPERM/IO) would otherwise look like an
     // empty slot and the subsequent symlink/copy would either silently
     // overwrite via a non-atomic race or fail with a less actionable error.
-    if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) return;
+    if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) return null;
     throw err;
   }
   if (stat.isSymbolicLink()) {
@@ -530,8 +561,7 @@ function clearInstallSlot(
       options.restrictSymlinkTo === undefined ||
       symlinkRoutesTo(path, options.restrictSymlinkTo)
     ) {
-      unlinkSync(path);
-      return;
+      return stat;
     }
     throw new Error(
       `Refusing to replace symlink at ${path}: it does not route to this ` +
@@ -540,8 +570,7 @@ function clearInstallSlot(
     );
   }
   if (stat.isDirectory() && expectedStamp !== null && readStampAt(path) === expectedStamp) {
-    rmSync(path, { recursive: true, force: true });
-    return;
+    return stat;
   }
   throw new Error(
     `Refusing to replace non-symlink path at ${path}. ` +
@@ -758,22 +787,11 @@ function populateAgentDirs(
   expectedStamp: string | null,
   mode: InstallMode,
 ): void {
-  for (const target of SYMLINK_TARGETS) {
-    const targetParent = resolve(cwd, target);
-    mkdirSync(targetParent, { recursive: true });
-
-    // realpath the PARENT directories only. Resolving `canonicalDir` itself
-    // would dereference it to the source path (in symlink mode), baking the
-    // source location into every agent link; the agent link should route
-    // through the canonical slot instead so a single `skills sync`
-    // replaces both hops at once. The link is created at the realpath'd
-    // parent so `linkPath` and `linkTarget` share the same prefix style.
-    const resolvedTargetParent = realpathSync(targetParent);
-    const targetDir = join(resolvedTargetParent, name);
+  for (const targetDir of agentSlots(cwd, name, canonicalDir)) {
+    const resolvedTargetParent = dirname(targetDir);
+    mkdirSync(resolvedTargetParent, { recursive: true });
     // Agent slot is a shared namespace; only unlink an existing symlink if
-    // it routes to our canonical slot. The canonical slot lives at the
-    // realpath-resolved parent join'd with `name`, matching what we'll
-    // write below.
+    // it routes to our canonical slot.
     clearInstallSlot(targetDir, expectedStamp, { restrictSymlinkTo: canonicalDir });
 
     const resolvedCanonicalParent = realpathSync(resolve(canonicalDir, ".."));
@@ -785,6 +803,23 @@ function populateAgentDirs(
       mode,
     });
   }
+}
+
+/**
+ * The agent-specific slots to populate for `name`.
+ *
+ * Only the PARENT directories are realpath'd. Resolving `canonicalDir` itself
+ * would dereference it to the source path (in symlink mode), baking the source
+ * location into every agent link; the agent link should route through the
+ * canonical slot instead so a single `skills sync` replaces both hops at once.
+ *
+ * An agent directory that is itself a link to `.agents/skills` yields no slot:
+ * it already holds the canonical install, which clearing would destroy.
+ */
+function agentSlots(cwd: string, name: string, canonicalDir: string): string[] {
+  return SYMLINK_TARGETS.map((target) =>
+    join(resolveExistingPrefix(resolve(cwd, target)), name),
+  ).filter((slot) => slot !== canonicalDir);
 }
 
 function isNodeError(err: unknown): err is NodeJS.ErrnoException {
