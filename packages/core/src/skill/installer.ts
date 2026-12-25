@@ -553,7 +553,10 @@ function assertSlotReplaceable(
     // clear". Other errors (EACCES/EPERM/IO) would otherwise look like an
     // empty slot and the subsequent symlink/copy would either silently
     // overwrite via a non-atomic race or fail with a less actionable error.
-    if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) return null;
+    if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
+      assertNearestAncestorIsDirectory(path);
+      return null;
+    }
     throw err;
   }
   if (stat.isSymbolicLink()) {
@@ -576,6 +579,24 @@ function assertSlotReplaceable(
     `Refusing to replace non-symlink path at ${path}. ` +
       `This looks like a legacy or manual install; remove or migrate it before retrying.`,
   );
+}
+
+/**
+ * A file among the ancestors would fail the install only after other slots are
+ * written. `lstat` on the slot cannot tell: Windows reports ENOENT for it.
+ */
+function assertNearestAncestorIsDirectory(path: string): void {
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+    let stat;
+    try {
+      stat = statSync(dir);
+    } catch (err) {
+      if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) continue;
+      throw err;
+    }
+    if (stat.isDirectory()) return;
+    throw new Error(`Cannot install to ${path}: ${dir} is not a directory.`);
+  }
 }
 
 /**

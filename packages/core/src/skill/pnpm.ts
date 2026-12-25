@@ -8,7 +8,8 @@ import { parse } from "yaml";
  * pnpm documents that it lists its links in a `# pnpm` block of a `.gitignore`
  * in each skill directory (https://pnpm.io/agent-skills). It writes no block
  * under `skills.gitignore: false`, and documents no other record, so the
- * `linkedSkills` it keeps in `node_modules/.modules.yaml` covers that case.
+ * `linkedSkills` it keeps in `.modules.yaml` of its modules directory covers that
+ * case.
  * The link target alone cannot tell: a symlink-mode install from this CLI can
  * point at the very same package directory.
  *
@@ -42,17 +43,25 @@ function ancestors(path: string): string[] {
 }
 
 function linkedSkills(root: string): string[] {
-  const file = join(root, "node_modules", ".modules.yaml");
+  const modulesDir = setting(join(root, "pnpm-workspace.yaml"), "modulesDir");
+  const file = resolve(
+    root,
+    typeof modulesDir === "string" ? modulesDir : "node_modules",
+    ".modules.yaml",
+  );
+  const list = setting(file, "linkedSkills");
+  return Array.isArray(list) ? list.filter((path) => typeof path === "string") : [];
+}
+
+function setting(file: string, key: string): unknown {
   const content = readIfPresent(file);
-  // Parsing is slow on large workspaces, and most have no linked skill.
-  if (!content?.includes("linkedSkills")) return [];
-  let list: unknown;
+  // Parsing is slow on large workspaces, and most never set these keys.
+  if (!content?.includes(key)) return undefined;
   try {
-    list = parse(content)?.linkedSkills;
+    return parse(content)?.[key];
   } catch (cause) {
     throw new Error(`Failed to parse ${file}`, { cause });
   }
-  return Array.isArray(list) ? list.filter((path) => typeof path === "string") : [];
 }
 
 function readIfPresent(file: string): string | undefined {

@@ -178,6 +178,19 @@ describe("pnpm's records", () => {
     expect(isLink(`${AGENTS}/s`)).toBe(false);
   });
 
+  it("finds the record in the modules directory set by modulesDir", () => {
+    pnpmLink([AGENTS]);
+    forgetModulesYaml();
+    writeFileSync(join(root, "pnpm-workspace.yaml"), "modulesDir: vendor\n");
+    mkdirSync(join(root, "vendor"));
+    writeFileSync(
+      join(root, "vendor/.modules.yaml"),
+      JSON.stringify({ linkedSkills: [`${AGENTS}/s`] }, null, 2),
+    );
+    run(createSkillAddCommand(options()));
+    expect(isLink(`${AGENTS}/s`)).toBe(true);
+  });
+
   it("changes nothing when the record cannot be parsed", () => {
     pnpmLink([AGENTS]);
     writeFileSync(join(root, "node_modules/.modules.yaml"), "linkedSkills: [");
@@ -215,6 +228,15 @@ describe("add when the agent slot is occupied by someone else", () => {
   it("fails before writing the canonical slot", () => {
     mkdirSync(join(root, CLAUDE, "s"), { recursive: true });
     expect(() => run(createSkillAddCommand(options()))).toThrow(/Refusing to replace/);
+    expect(existsSync(join(root, AGENTS, "s"))).toBe(false);
+  });
+});
+
+describe("add when a file sits where the agent skill directory goes", () => {
+  it("fails before writing the canonical slot", () => {
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, CLAUDE), "");
+    expect(() => run(createSkillAddCommand(options()))).toThrow(/not a directory/);
     expect(existsSync(join(root, AGENTS, "s"))).toBe(false);
   });
 });

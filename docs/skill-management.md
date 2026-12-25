@@ -338,7 +338,7 @@ my-agent skills list --json
 
 pnpm can link the skills a dependency ships under `skills/` into the same directories. When any install location of a skill is one of those links, `add`, `sync`, and `remove` leave the whole skill as it is, print a warning, and exit successfully. To manage it with your CLI again, revoke its approval under `permissions` in `pnpm-workspace.yaml` and run `pnpm install`.
 
-The links are recognized from the `# pnpm` block pnpm writes to the `.gitignore` of each skill directory, and from `linkedSkills` in `node_modules/.modules.yaml` for projects that set `skills.gitignore: false`. Only the locations your CLI itself would write to are checked: in a monorepo where pnpm links into the workspace root and your CLI installs into a package directory, both copies exist and no warning is printed.
+The links are recognized from the `# pnpm` block pnpm writes to the `.gitignore` of each skill directory, and from `linkedSkills` in the `.modules.yaml` of pnpm's modules directory (`node_modules`, or `modulesDir` in `pnpm-workspace.yaml`) for projects that set `skills.gitignore: false`. Only the locations your CLI itself would write to are checked: in a monorepo where pnpm links into the workspace root and your CLI installs into a package directory, both copies exist and no warning is printed.
 
 If your CLI installed the skill first and pnpm links it afterwards, pnpm adds its link under `pnpm-<package>-<skill>`, leaving two copies of the same skill. Tell users to run `skills remove` before approving it in pnpm. The exception is a symlink-mode install whose `sourceDir` is the package's own `skills/` directory, which pnpm takes over as is.
 
