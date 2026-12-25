@@ -5,30 +5,63 @@ import { parse } from "yaml";
 /**
  * Is `slot` a symlink that pnpm created for a dependency's agent skill?
  *
- * pnpm records them as `linkedSkills` in `node_modules/.modules.yaml`, relative
- * to the workspace root. The record is used instead of the link target because
- * a symlink-mode install from this CLI can point at the very same package
- * directory (hoisted linker), and pnpm's global virtual store puts its targets
- * outside `node_modules` of the project.
+ * pnpm documents that it lists its links in a `# pnpm` block of a `.gitignore`
+ * in each skill directory (https://pnpm.io/agent-skills). It writes no block
+ * under `skills.gitignore: false`, and documents no other record, so the
+ * `linkedSkills` it keeps in `node_modules/.modules.yaml` covers that case.
+ * The link target alone cannot tell: a symlink-mode install from this CLI can
+ * point at the very same package directory.
+ *
+ * Throws when a record exists but cannot be read, so that a link is never
+ * replaced on a guess.
  */
 export function isPnpmLinked(slot: string): boolean {
   if (!isSymlink(slot)) return false;
+  return isInGitignoreBlock(slot) || isInModulesYaml(slot);
+}
+
+function isInGitignoreBlock(slot: string): boolean {
+  const lines = readIfPresent(join(dirname(slot), ".gitignore"))?.split(/\r?\n/) ?? [];
+  const start = lines.indexOf("# pnpm");
+  const end = lines.indexOf("# pnpm end", start + 1);
+  return start !== -1 && end !== -1 && lines.slice(start + 1, end).includes(`/${basename(slot)}`);
+}
+
+/** `linkedSkills` paths are relative to the workspace root, an ancestor of the slot. */
+function isInModulesYaml(slot: string): boolean {
   const location = withRealParent(slot);
-  for (let dir = dirname(resolve(slot)); ; dir = dirname(dir)) {
-    if (linkedSkills(dir).some((path) => withRealParent(resolve(dir, path)) === location)) {
-      return true;
-    }
-    if (dirname(dir) === dir) return false;
-  }
+  const roots = new Set([...ancestors(resolve(slot)), ...ancestors(location)]);
+  return [...roots].some((root) =>
+    linkedSkills(root).some((path) => withRealParent(resolve(root, path)) === location),
+  );
+}
+
+function ancestors(path: string): string[] {
+  const parent = dirname(path);
+  return parent === path ? [] : [parent, ...ancestors(parent)];
 }
 
 function linkedSkills(root: string): string[] {
+  const file = join(root, "node_modules", ".modules.yaml");
+  const content = readIfPresent(file);
+  // Parsing is slow on large workspaces, and most have no linked skill.
+  if (!content?.includes("linkedSkills")) return [];
+  let list: unknown;
   try {
-    const content = readFileSync(join(root, "node_modules", ".modules.yaml"), "utf-8");
-    const list: unknown = parse(content)?.linkedSkills;
-    return Array.isArray(list) ? list.filter((path) => typeof path === "string") : [];
-  } catch {
-    return [];
+    list = parse(content)?.linkedSkills;
+  } catch (cause) {
+    throw new Error(`Failed to parse ${file}`, { cause });
+  }
+  return Array.isArray(list) ? list.filter((path) => typeof path === "string") : [];
+}
+
+function readIfPresent(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf-8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw error;
   }
 }
 

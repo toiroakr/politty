@@ -155,6 +155,47 @@ describe("pnpm link detection", () => {
   });
 });
 
+describe("pnpm's records", () => {
+  const block = (dir: string, ...names: string[]) =>
+    writeFileSync(
+      join(root, dir, ".gitignore"),
+      ["node_modules", "# pnpm", ...names.map((n) => `/${n}`), "# pnpm end", ""].join("\n"),
+    );
+  const forgetModulesYaml = () => rmSync(join(root, "node_modules/.modules.yaml"));
+
+  it("recognizes a link from the documented .gitignore block alone", () => {
+    pnpmLink([AGENTS]);
+    forgetModulesYaml();
+    block(AGENTS, "s");
+    run(createSkillAddCommand(options()));
+    expect(isLink(`${AGENTS}/s`)).toBe(true);
+  });
+
+  it("manages a link listed only outside the pnpm block", () => {
+    pnpmLink([AGENTS]);
+    forgetModulesYaml();
+    writeFileSync(join(root, AGENTS, ".gitignore"), "/s\n# pnpm\n# pnpm end\n");
+    run(createSkillAddCommand(options()));
+    expect(isLink(`${AGENTS}/s`)).toBe(false);
+  });
+
+  it("changes nothing when the record cannot be parsed", () => {
+    pnpmLink([AGENTS]);
+    writeFileSync(join(root, "node_modules/.modules.yaml"), "linkedSkills: [");
+    expect(() => run(createSkillAddCommand(options()))).toThrow(/\.modules\.yaml/);
+    expect(isLink(`${AGENTS}/s`)).toBe(true);
+  });
+
+  it("finds the workspace record when cwd is reached through a symlink", () => {
+    const outside = mkdtempSync(join(tmpdir(), "politty-alias-"));
+    pnpmLink(["packages/app/.agents/skills"]);
+    symlinkSync(join(root, "packages/app"), join(outside, "app"), "dir");
+    run(createSkillAddCommand(options(join(outside, "app"))));
+    expect(isLink("packages/app/.agents/skills/s")).toBe(true);
+    rmSync(outside, { recursive: true, force: true });
+  });
+});
+
 describe.each(["copy", "symlink"] as const)(
   "%s install when the agent dir links to .agents/skills",
   (mode) => {

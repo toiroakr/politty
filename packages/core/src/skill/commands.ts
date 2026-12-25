@@ -525,9 +525,9 @@ function listStatus(
   cwd: string,
   sourceDir: string,
 ): ListStatus {
-  if (pnpmLinkedSlot(name, cwd) !== undefined) return "pnpm";
   let owner: string | null;
   try {
+    if (pnpmLinkedSlot(name, cwd) !== undefined) return "pnpm";
     owner = readInstalledOwnership(name, cwd);
   } catch (error) {
     // IO errors (EACCES / EPERM / generic read failure) on the SKILL.md
