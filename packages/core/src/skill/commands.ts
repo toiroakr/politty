@@ -229,7 +229,7 @@ export function createSkillSyncCommand(resolved: ResolvedSkillOptions): AnyComma
           continue;
         }
         // pnpm prunes its own links, including ones it named `pnpm-<package>-<skill>`.
-        if (pnpmLinkedSlot(orphan, resolved.cwd) !== undefined) continue;
+        if (skipPnpmManaged(orphan, resolved.cwd)) continue;
         removeOwnedSkill(orphan, stamp, resolved.cwd, resolved.sourceDir);
         removed += 1;
       }

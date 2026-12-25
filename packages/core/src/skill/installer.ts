@@ -430,6 +430,9 @@ function symlinkRoutesTo(slot: string, expected: string): boolean {
   }
   const resolvedTarget = isAbsolute(raw) ? raw : resolve(dirname(slot), raw);
   if (resolvedTarget === expected) return true;
+  // The link may dangle before the install, which `realpathSync` below cannot follow.
+  const parent = resolveExistingPrefix(dirname(resolvedTarget));
+  if (join(parent, basename(resolvedTarget)) === expected) return true;
   try {
     return realpathSync(resolvedTarget) === realpathSync(expected);
   } catch {

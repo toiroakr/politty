@@ -135,6 +135,7 @@ describe("pnpm link detection", () => {
     pnpmLink([AGENTS], { as: "pnpm-p-s" });
     run(createSkillSyncCommand(options()));
     expect(isLink(`${AGENTS}/pnpm-p-s`)).toBe(true);
+    expect(output(warn)).toContain("pnpm-p-s is a link managed by pnpm");
     expect(existsSync(join(root, AGENTS, "s/SKILL.md"))).toBe(true);
   });
 
@@ -238,5 +239,16 @@ describe("add when a file sits where the agent skill directory goes", () => {
     writeFileSync(join(root, CLAUDE), "");
     expect(() => run(createSkillAddCommand(options()))).toThrow(/not a directory/);
     expect(existsSync(join(root, AGENTS, "s"))).toBe(false);
+  });
+});
+
+describe("add over a dangling agent link", () => {
+  it("accepts one that reaches the canonical slot through a symlinked .agents", () => {
+    mkdirSync(join(root, "store"));
+    symlinkSync("store", join(root, ".agents"), "dir");
+    mkdirSync(join(root, CLAUDE), { recursive: true });
+    symlinkSync("../../.agents/skills/s", join(root, CLAUDE, "s"), "dir");
+    run(createSkillAddCommand(options()));
+    expect(existsSync(join(root, CLAUDE, "s/SKILL.md"))).toBe(true);
   });
 });
