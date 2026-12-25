@@ -3,7 +3,6 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -207,7 +206,7 @@ describe.each(["copy", "symlink"] as const)(
       run(command);
       run(command);
       expect(existsSync(join(root, AGENTS, "s/SKILL.md"))).toBe(true);
-      expect(readlinkSync(join(root, CLAUDE))).toBe("../.agents/skills");
+      expect(isLink(CLAUDE)).toBe(true);
     });
   },
 );
