@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -250,5 +251,26 @@ describe("add over a dangling agent link", () => {
     symlinkSync("../../.agents/skills/s", join(root, CLAUDE, "s"), "dir");
     run(createSkillAddCommand(options()));
     expect(existsSync(join(root, CLAUDE, "s/SKILL.md"))).toBe(true);
+  });
+});
+
+describe("add when an ancestor of the agent slot is a dangling symlink", () => {
+  it("fails before writing the canonical slot", () => {
+    symlinkSync("nowhere", join(root, ".claude"), "dir");
+    expect(() => run(createSkillAddCommand(options()))).toThrow(/not a directory/);
+    expect(existsSync(join(root, AGENTS, "s"))).toBe(false);
+  });
+});
+
+describe("add from a new source over an agent link to the old source", () => {
+  it("moves both slots to the new source", () => {
+    const add = (sourceDir: string) =>
+      run(createSkillAddCommand({ ...options(), mode: "symlink", sourceDir }));
+    writeSkill(join(root, "next/s"), "s");
+    add(join(root, "source"));
+    rmSync(join(root, CLAUDE, "s"), { recursive: true });
+    symlinkSync("../../source/s", join(root, CLAUDE, "s"), "dir");
+    add(join(root, "next"));
+    expect(realpathSync(join(root, CLAUDE, "s"))).toBe(realpathSync(join(root, "next/s")));
   });
 });

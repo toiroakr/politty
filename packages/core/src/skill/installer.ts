@@ -584,6 +584,14 @@ function assertSlotReplaceable(
   );
 }
 
+function isSymlinkAt(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A file among the ancestors would fail the install only after other slots are
  * written. `lstat` on the slot cannot tell: Windows reports ENOENT for it.
@@ -594,10 +602,11 @@ function assertNearestAncestorIsDirectory(path: string): void {
     try {
       stat = statSync(dir);
     } catch (err) {
-      if (isNodeError(err) && (err.code === "ENOENT" || err.code === "ENOTDIR")) continue;
-      throw err;
+      if (!isNodeError(err) || (err.code !== "ENOENT" && err.code !== "ENOTDIR")) throw err;
+      // A dangling symlink blocks `mkdir` just as a file does.
+      if (!isSymlinkAt(dir)) continue;
     }
-    if (stat.isDirectory()) return;
+    if (stat?.isDirectory()) return;
     throw new Error(`Cannot install to ${path}: ${dir} is not a directory.`);
   }
 }
@@ -814,9 +823,9 @@ function populateAgentDirs(
   for (const targetDir of agentSlots(cwd, name, canonicalDir)) {
     const resolvedTargetParent = dirname(targetDir);
     mkdirSync(resolvedTargetParent, { recursive: true });
-    // Agent slot is a shared namespace; only unlink an existing symlink if
-    // it routes to our canonical slot.
-    clearInstallSlot(targetDir, expectedStamp, { restrictSymlinkTo: canonicalDir });
+    // `installSkill` already refused foreign symlinks here. Checking again would
+    // fail on a link to the source that the canonical slot has just moved off.
+    clearInstallSlot(targetDir, expectedStamp);
 
     const resolvedCanonicalParent = realpathSync(resolve(canonicalDir, ".."));
     const linkTarget = join(relative(resolvedTargetParent, resolvedCanonicalParent), name);
