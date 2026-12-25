@@ -23,6 +23,7 @@ import {
   uninstallSkill,
 } from "./installer.js";
 import type { ResolvedSkillOptions } from "./options.js";
+import { isPnpmLinked } from "./pnpm.js";
 import { scanSourceDir } from "./scanner.js";
 import type { DiscoveredSkill, InstallMode, ScanError, ScanResult } from "./types.js";
 
@@ -227,6 +228,8 @@ export function createSkillSyncCommand(resolved: ResolvedSkillOptions): AnyComma
         if (sourceNames.has(orphan) || excluded.has(orphan) || erroredSlotNames.has(orphan)) {
           continue;
         }
+        // pnpm prunes its own links, including ones it named `pnpm-<package>-<skill>`.
+        if (skipPnpmManaged(orphan, resolved.cwd)) continue;
         removeOwnedSkill(orphan, stamp, resolved.cwd, resolved.sourceDir);
         removed += 1;
       }
@@ -236,9 +239,10 @@ export function createSkillSyncCommand(resolved: ResolvedSkillOptions): AnyComma
     // writing, so a remove-all-first pass is not needed. `addSkill`'s
     // ownership guard still refuses to clobber skills owned by another CLI.
     let installed = 0;
+    let pnpmManaged = 0;
     for (const skill of skills) {
-      addSkill(skill, stamp, resolved, verbose);
-      installed += 1;
+      if (addSkill(skill, stamp, resolved, verbose)) installed += 1;
+      else pnpmManaged += 1;
     }
 
     // Sync is the canonical "make it match the bundle" operation; an
@@ -249,9 +253,11 @@ export function createSkillSyncCommand(resolved: ResolvedSkillOptions): AnyComma
     if (installed === 0 && removed === 0) {
       const reason = rootScanFailed
         ? "source directory scan failed; see warnings"
-        : allSkills.length > 0 && skills.length === 0
-          ? "all skills excluded"
-          : "no skills bundled";
+        : pnpmManaged > 0
+          ? "managed by pnpm"
+          : allSkills.length > 0 && skills.length === 0
+            ? "all skills excluded"
+            : "no skills bundled";
       logger.info(`No skills installed (${reason}).`);
     } else {
       logger.info(`Sync complete: ${installed} installed, ${removed} removed.`);
@@ -429,6 +435,7 @@ export function createSkillRemoveCommand(resolved: ResolvedSkillOptions): AnyCom
         if (sourceSkills.some((s) => s.frontmatter.name === args.name)) {
           findOrThrow(sourceSkills, args.name);
         }
+        if (skipPnpmManaged(args.name, resolved.cwd)) return;
         const removed = removeOwnedSkill(args.name, stamp, resolved.cwd, resolved.sourceDir);
         if (!removed) {
           // `removeOwnedSkill` already cleaned up dangling-symlink slots,
@@ -469,12 +476,17 @@ export function createSkillRemoveCommand(resolved: ResolvedSkillOptions): AnyCom
       }
 
       let removed = 0;
+      let pnpmManaged = 0;
       for (const skill of sourceSkills) {
-        if (removeOwnedSkill(skill.frontmatter.name, stamp, resolved.cwd, resolved.sourceDir)) {
+        if (skipPnpmManaged(skill.frontmatter.name, resolved.cwd)) {
+          pnpmManaged += 1;
+        } else if (
+          removeOwnedSkill(skill.frontmatter.name, stamp, resolved.cwd, resolved.sourceDir)
+        ) {
           removed += 1;
         }
       }
-      if (removed === 0) {
+      if (removed === 0 && pnpmManaged === 0) {
         logger.info("No installed skills owned by this CLI; nothing to remove.");
       }
     },
@@ -488,6 +500,7 @@ export function createSkillRemoveCommand(resolved: ResolvedSkillOptions): AnyCom
  * - `not-installed` — `.agents/skills/<name>` is absent.
  * - `foreign` — installed but stamped by another CLI; `add`/`sync` will
  *   refuse to overwrite it.
+ * - `pnpm` — linked by pnpm from a dependency; `add`/`sync`/`remove` skip it.
  * - `unstamped` — installed without any `politty-cli` stamp (legacy or
  *   manual install, or a real directory at the slot without a readable
  *   SKILL.md); `add` refuses to clobber it.
@@ -501,6 +514,7 @@ type ListStatus =
   | "installed"
   | "not-installed"
   | "foreign"
+  | "pnpm"
   | "unstamped"
   | "missing"
   | "unreadable";
@@ -513,6 +527,7 @@ function listStatus(
 ): ListStatus {
   let owner: string | null;
   try {
+    if (pnpmLinkedSlot(name, cwd) !== undefined) return "pnpm";
     owner = readInstalledOwnership(name, cwd);
   } catch (error) {
     // IO errors (EACCES / EPERM / generic read failure) on the SKILL.md
@@ -679,7 +694,7 @@ function addSkill(
   expectedOwnership: string,
   resolved: ResolvedSkillOptions,
   verbose: boolean,
-): void {
+): boolean {
   const name = skill.frontmatter.name;
   const cwd = resolved.cwd;
   const mode: InstallMode | undefined = resolved.mode;
@@ -695,6 +710,7 @@ function addSkill(
         `expected ${JSON.stringify(expectedOwnership)}.`,
     );
   }
+  if (skipPnpmManaged(name, cwd)) return false;
   // Refuse to clobber a skill canonical that another CLI owns. Because
   // `.agents/skills/<name>` is a symlink to the source package after
   // install, this effectively checks the other CLI's source stamp.
@@ -736,6 +752,29 @@ function addSkill(
     const effectiveMode: InstallMode = mode ?? "symlink";
     logger.info(`    mode=${effectiveMode}  path=${canonical}`);
   }
+  return true;
+}
+
+/** The first install location of `name` that pnpm linked, relative to `cwd`. */
+function pnpmLinkedSlot(name: string, cwd: string): string | undefined {
+  return [AGENTS_SKILLS_DIR, ...SYMLINK_TARGETS]
+    .map((dir) => `${dir}/${name}`)
+    .find((slot) => isPnpmLinked(resolve(cwd, slot)));
+}
+
+/**
+ * Warn and report `true` when pnpm owns any install location of `name`. The
+ * whole skill is left alone: writing only the other locations would leave two
+ * versions of it behind.
+ */
+function skipPnpmManaged(name: string, cwd: string): boolean {
+  const slot = pnpmLinkedSlot(name, cwd);
+  if (slot === undefined) return false;
+  logger.warn(
+    `Skipped ${name}: ${slot} is a link managed by pnpm. To manage it with this command, ` +
+      `revoke its approval under "permissions" in pnpm-workspace.yaml and run "pnpm install".`,
+  );
+  return true;
 }
 
 /**
