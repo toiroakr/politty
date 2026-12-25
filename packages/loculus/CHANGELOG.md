@@ -1,5 +1,15 @@
 # @politty/loculus
 
+## 0.7.3
+
+### Patch Changes
+
+- b4801a1: fix(deps): update dependency @inquirer/prompts to v10
+- d9b4a25: chore(deps): update dependency @inquirer/prompts to v10.0.1
+- 4e15946: Fix `skills add`, `sync`, and `remove` damaging skills that pnpm linked from a dependency. Such a skill is now left as it is with a warning, and `skills list` reports it with the status `pnpm`.
+
+  Fix `skills add` deleting the skill it just installed when `.claude/skills` is a symlink to `.agents/skills`, and leaving a partial install when another tool already occupies `.claude/skills/<name>`.
+
 ## 0.7.2
 
 ### Patch Changes
