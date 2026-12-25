@@ -13,7 +13,7 @@ const TEMP_APP_PATH = join(__dirname, "temp-signal-app.ts");
 const SIGNAL_BRIDGE = `
 process.on("message", (msg) => {
   if (msg && typeof msg === "object" && msg.type === "signal") {
-    process.emit(msg.name);
+    process.emit(msg.name, msg.name);
   }
 });
 `;
@@ -30,6 +30,28 @@ const command = defineCommand({
   },
   cleanup: async () => {
     console.log("CLEANUP_CALLED");
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
+const CLOSED_TERMINAL_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  run: async () => {
+    console.log("READY");
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  },
+  cleanup: async () => {
+    process.stdout.emit("error", new Error("write EIO"));
+    process.stderr.emit("error", new Error("write EIO"));
+    console.log("CLEANUP_STARTED");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    console.log("CLEANUP_DONE");
   },
 });
 
@@ -114,6 +136,28 @@ runMain(command);
 ${SIGNAL_BRIDGE}
 `;
 
+const GRACEFUL_SETTLING_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  gracefulShutdown: { interruptOn: ["SIGINT"] },
+  run: async (args) => {
+    const stopped = new Promise((resolve) => args.$signal?.addEventListener("abort", resolve));
+    const alive = setTimeout(() => {}, 5000);
+    console.log("READY");
+    await stopped;
+    clearTimeout(alive);
+    console.log("SETTLING");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    console.log("SETTLED");
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
 const GRACEFUL_SLOW_CLEANUP_APP_CODE = `
 import { defineCommand, runMain } from "../packages/zod/src/index.js";
 
@@ -148,6 +192,7 @@ ${SIGNAL_BRIDGE}
 function runSignalApp(
   code: string,
   signalAfter: readonly string[] = ["READY"],
+  signals: readonly NodeJS.Signals[] = signalAfter.map(() => "SIGINT"),
 ): Promise<{ output: string; errorOutput: string; code: number | null; signal: string | null }> {
   const tempPath = TEMP_APP_PATH;
   writeFileSync(tempPath, code);
@@ -170,12 +215,12 @@ function runSignalApp(
     child.stdout!.on("data", (data) => {
       output += data.toString();
       while (signalsSent < signalAfter.length && output.includes(signalAfter[signalsSent]!)) {
-        signalsSent++;
+        const name = signals[signalsSent++]!;
         if (isWindows) {
-          if (child.connected) child.send({ type: "signal", name: "SIGINT" });
+          if (child.connected) child.send({ type: "signal", name });
         } else {
           try {
-            process.kill(-child.pid!, "SIGINT");
+            process.kill(-child.pid!, name);
           } catch {}
         }
       }
@@ -213,6 +258,18 @@ describe("Signal Handling", () => {
     }
   }, 10000);
 
+  // Closing a terminal makes its output fail, and many shells pass on the SIGHUP the kernel sends
+  it("should run cleanup when the terminal closes", async () => {
+    const { output, code } = await runSignalApp(
+      CLOSED_TERMINAL_APP_CODE,
+      ["READY", "CLEANUP_STARTED"],
+      ["SIGHUP", "SIGHUP"],
+    );
+
+    expect(output).toContain("CLEANUP_DONE");
+    expect(code).toBe(1);
+  }, 10000);
+
   it("should pass error to per-command cleanup and run global cleanup on signal", async () => {
     const { output, code, signal } = await runSignalApp(GLOBAL_LIFECYCLE_APP_CODE);
 
@@ -244,6 +301,17 @@ describe("Signal Handling", () => {
 
     expect(output).toMatch(/STOP_REQUESTED[\s\S]*COMMAND_CLEANUP:Process interrupted/);
     expect(code).toBe(1);
+  }, 10000);
+
+  it("should let a gracefulShutdown run settle through a signal it does not interrupt on", async () => {
+    const { output, code } = await runSignalApp(
+      GRACEFUL_SETTLING_APP_CODE,
+      ["READY", "SETTLING"],
+      ["SIGINT", "SIGTERM"],
+    );
+
+    expect(output).toContain("SETTLED");
+    expect(code).toBe(0);
   }, 10000);
 
   // The Windows bridge emits signals as events, which cannot reproduce the default termination

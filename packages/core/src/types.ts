@@ -200,6 +200,18 @@ export interface CommandBase<
   runMainHook?: ((argv: readonly string[]) => void) | undefined;
 }
 
+/** A signal that asks a command run by `runMain` to stop */
+export type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
+
+/** How a `gracefulShutdown` command treats the stop signals after the first */
+export interface GracefulShutdownOptions {
+  /**
+   * The signals that interrupt `run` while it is stopping. The others are
+   * ignored until `run` settles.
+   */
+  interruptOn: readonly StopSignal[];
+}
+
 /**
  * A command with a run function
  * @template TArgsSchema - The args schema type (from the CLI's schema library)
@@ -214,12 +226,14 @@ export interface RunnableCommand<
   /** Main run function */
   run: (args: TArgs) => TResult;
   /**
-   * Under `runMain`, end the command normally when SIGINT or SIGTERM arrives
-   * while `run` is executing: the first signal only aborts `args.$signal`, and
-   * the exit code, error and cleanup follow how `run` settles. A second signal
-   * interrupts as usual. A signal before `run` starts always interrupts.
+   * Under `runMain`, end the command normally when a stop signal arrives while
+   * `run` is executing: the first signal only aborts `args.$signal`, and the
+   * exit code, error and cleanup follow how `run` settles. A second signal
+   * interrupts as usual, or only one that `interruptOn` lists when options are
+   * given; a repeated SIGHUP counts as one. A signal before `run` starts always
+   * interrupts.
    */
-  gracefulShutdown?: boolean | undefined;
+  gracefulShutdown?: boolean | GracefulShutdownOptions | undefined;
   /** Not settable alongside `run` (see `NonRunnableCommand.defaultSubCommand`) */
   defaultSubCommand?: undefined;
 }
@@ -484,7 +498,7 @@ export interface InternalRunOptions {
   showSubcommands?: boolean | undefined;
   /** Show subcommand options in help */
   showSubcommandOptions?: boolean | undefined;
-  /** Handle signals (SIGINT, SIGTERM) */
+  /** Handle signals (see `StopSignal`) */
   handleSignals?: boolean | undefined;
   /** Enable debug mode */
   debug?: boolean | undefined;

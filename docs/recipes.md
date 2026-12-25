@@ -177,11 +177,11 @@ export default defineConfig({
 
 ### Signal Handling (Ctrl+C)
 
-When using `runMain`, exit signals (SIGINT, SIGTERM) are automatically handled and the `cleanup` hook is executed. This ensures that `cleanup` is called even when the user interrupts the process.
+When using `runMain`, exit signals (SIGINT, SIGTERM, and SIGHUP, which a closing terminal sends) are automatically handled and the `cleanup` hook is executed. This ensures that `cleanup` is called even when the user interrupts the process.
 
 > **Note:** `runCommand` is intended for testing purposes and does not handle signals. Use `runMain` in production environments.
 
-An interrupted command exits with code 1, and `cleanup` receives an `Error("Process interrupted")`. A command that runs until it is stopped, such as a dev server or a file watcher, can set `gracefulShutdown: true` to treat a stop signal as the normal way to end. The first SIGINT or SIGTERM received while `run` is executing then only aborts `args.$signal`: `run` shuts down and returns, and the command finishes like any other run, with exit code 0 and no error passed to `cleanup`.
+An interrupted command exits with code 1, and `cleanup` receives an `Error("Process interrupted")`. A command that runs until it is stopped, such as a dev server or a file watcher, can set `gracefulShutdown: true` to treat a stop signal as the normal way to end. The first of these signals received while `run` is executing then only aborts `args.$signal`: `run` shuts down and returns, and the command finishes like any other run, with exit code 0 and no error passed to `cleanup`.
 
 ```typescript
 const serve = defineCommand({
@@ -199,7 +199,8 @@ const serve = defineCommand({
 
 - Add the `abort` listener before the first `await` in `run`: a signal can arrive while `startServer()` is pending, and a listener added after the abort never fires.
 - If `run` throws after the stop request, for example an `AbortError` from an API that was given `args.$signal`, the command fails with that error as usual.
-- A second signal while `run` is still executing interrupts the command, so a shutdown that hangs can still be stopped. A signal before `run` starts (during `setup`) also interrupts it. Once `run` has returned, `runMain` no longer handles signals: another one terminates the process at once, without finishing `cleanup` or running the global `cleanup`, as it does during an interrupted command's `cleanup`.
+- A second signal while `run` is still executing interrupts the command, so a shutdown that hangs can still be stopped. A repeated SIGHUP counts as one, since closing a terminal can send it twice. When the shutdown must not be cut short by a signal that no one typed, name the signals that interrupt it: with `gracefulShutdown: { interruptOn: ["SIGINT"] }`, only Ctrl+C does, and `run` settles through the SIGTERM that GitHub Actions sends a few seconds after the SIGINT that cancels a job.
+- A signal before `run` starts (during `setup`) also interrupts it. Once `run` has returned, `runMain` no longer handles signals: another one terminates the process at once, without finishing `cleanup` or running the global `cleanup`, as it does during an interrupted command's `cleanup`.
 - `args.$signal` is also aborted when a command without `gracefulShutdown` is interrupted, so `run` can stop in-flight work while `cleanup` runs. `runCommand` never aborts it; to test a `gracefulShutdown` command, call its `run` with your own signal, e.g. `serve.run({ port: 3000, $signal: controller.signal })`.
 - For a [`lazy()`](./advanced-features.md#lazy-loading) subcommand, set `gracefulShutdown` on the loaded command.
 

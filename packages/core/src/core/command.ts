@@ -11,6 +11,7 @@ import type {
   DepsOf,
   Example,
   GlobalArgs,
+  GracefulShutdownOptions,
   IsEmpty,
   NonRunnableCommand,
   RunInvocation,
@@ -62,7 +63,7 @@ export type MergedArgs<TLocalArgs, TGlobalArgs> =
  * `$agent` reports the AI coding agent running the CLI (see `detectAgent`),
  * or `undefined` when none is detected.
  *
- * `$signal` is aborted when `runMain` receives SIGINT or SIGTERM before `run`
+ * `$signal` is aborted when `runMain` receives a stop signal before `run`
  * settles, with or without `gracefulShutdown`. `runCommand` never aborts it.
  *
  * `$deps` is the `deps` option given to `runMain` or `runCommand`, or
@@ -238,7 +239,7 @@ export interface RunnableConfig<
 > extends DefineCommandConfig<TArgsSchema, TResult, TGlobalArgs, TSubCommands, TDeps> {
   run: (args: ResolvedArgs<TArgsSchema, TGlobalArgs, TDeps>) => TResult;
   /** See `RunnableCommand.gracefulShutdown` */
-  gracefulShutdown?: boolean;
+  gracefulShutdown?: boolean | GracefulShutdownOptions;
   /** Not settable alongside `run` (see `NonRunnableConfig.defaultSubCommand`) */
   defaultSubCommand?: undefined;
 }
