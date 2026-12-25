@@ -199,7 +199,7 @@ snapshots:
 				"@types/node": "26.6.12",
 				"@typescript/native-preview": "7.0.0-dev.20260707.2",
 				"@vitest/coverage-v8": "5.1.2",
-				"fast-check": "4.11.1",
+				"fast-check": "5.0.1",
 				"knip": "6.56.2",
 				"lefthook": "2.3.3",
 				"organize-imports-cli": "1.0.3",
@@ -2723,9 +2723,9 @@ snapshots:
 			"engines": {"node": ">=12.0.0"},
 		},
 
-		"fast-check@4.11.1": {
-			"integrity": "sha512-Kj5b8mS4aSm19XLX0jMewF+uixh57G8Uw2kE5vhjXETUuJzAQ6r3j3c3intUplKjbw4q8nq9UkBHeSHw4gw5tA==",
-			"engines": {"node": ">=12.17.0"},
+		"fast-check@5.0.1": {
+			"integrity": "sha512-QhqzI5HwDBlYie0+RelgFvb/M8vadSaq23nAGsVU8KDYrVAog+2xMJ7OOLLhQEsCR4hjQ+UMSNMXaBBnKjZ7fA==",
+			"engines": {"node": ">=22.12.0"},
 			"dependencies": {
 				"pure-rand": "8.4.2",
 			},
