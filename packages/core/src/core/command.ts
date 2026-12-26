@@ -33,7 +33,7 @@ type InferArgs<TArgsSchema> =
     ? WithCaseVariants<TInternalOut>
     : TArgsSchema extends SchemaLike
       ? WithCaseVariants<InferSchemaOutput<TArgsSchema>>
-      : Record<string, never>;
+      : Record<never, never>;
 
 /**
  * Merge local args with global args.

@@ -151,7 +151,88 @@ it("deploys with the global options of the CLI", async () => {
 - With `isolate: false`, the recording is reused for the same entry for the lifetime of the worker. It is not refreshed when Vitest resets or invalidates the modules (`vi.resetModules()`, or a rerun in watch mode); `runCommand` then no longer finds your command in the recorded tree and runs it without the recorded options. Restart the run, or keep the default `isolate: true`.
 - Put `politty()` in the `plugins` of the project that runs the tests. An inline project that only shares the root Vite config does not receive the setup file that the root plugin adds, so its tests run without the recorded options.
 
-- A Vitest project records one entry. Registering `politty()` with two different entries in the same project, or listing politty content mappers with different `entry` options in one tsconfig, throws an error that names both entries. This includes a `politty()` in the root `plugins` that a project inherits with `extends: true`: remove it from the root or set `extends: false`. The same entry registered twice is accepted and loaded once. A package that provides several CLIs gets one tsconfig and one Vitest project per CLI: the content mapper types one `GlobalArgs` per tsconfig, and the plugin records one CLI per project.
+- A Vitest project records one entry. Registering `politty()` with two different entries in the same project, or listing politty content mappers with different `entry` options in one tsconfig, throws an error that names both entries. This includes a `politty()` in the root `plugins` that a project inherits with `extends: true`: remove it from the root or set `extends: false`. The same entry registered twice is accepted and loaded once.
+
+## Multiple CLIs in one package
+
+When a package exposes both `build` and `deploy` through `package.json`’s `bin` field, each CLI can have its own `globalArgs` and `deps`. The [content mapper](./advanced-features.md#deriving-globalargs-from-runmain-content-mapper) derives one pair of `GlobalArgs` and `Deps` interfaces per TypeScript project. Give each CLI its own project and keep importing `defineCommand` from `"politty"` everywhere.
+
+```text
+package.json
+tsconfig.json
+tsconfig.base.json
+src/
+  build/
+    tsconfig.json
+    main.ts
+    command.ts
+  deploy/
+    tsconfig.json
+    main.ts
+    command.ts
+  shared/
+    list.ts
+```
+
+In the root `tsconfig.json`, reference both projects. The empty file list keeps the root from checking the same commands a third time without a mapper.
+
+```json
+{
+  "files": [],
+  "references": [{ "path": "./src/build" }, { "path": "./src/deploy" }]
+}
+```
+
+Put common options in `tsconfig.base.json`. Set `rootDir` to cover the shared files as well as both CLIs. This example leaves JavaScript bundling to your existing build.
+
+```json
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "NodeNext",
+    "composite": true,
+    "rootDir": "./src",
+    "noEmit": true
+  }
+}
+```
+
+Use the same configuration in `src/build/tsconfig.json` and `src/deploy/tsconfig.json`. Each `entry` resolves relative to its own tsconfig, so each mapper reads a different `runMain` call.
+
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "contentMappers": [
+    { "package": "politty", "extensions": [".politty"], "options": { "entry": "./main.ts" } }
+  ],
+  "include": ["./**/*.ts", "../shared/**/*.ts"]
+}
+```
+
+Check both CLIs from the package root with TypeScript 7.1 or tsrs.
+
+```sh
+tsc -b --runExternalCode
+```
+
+Suppose `build` defines a global `verbose` flag and provides `deps.db`, while `deploy` defines `config` and provides `deps.api`. This command type-checks in `src/build/command.ts`:
+
+```typescript
+import { defineCommand } from "politty";
+
+export const command = defineCommand({
+  name: "list",
+  run(args) {
+    if (args.verbose) return args.$deps?.db;
+  },
+});
+```
+
+Move it to `src/shared/list.ts` and the deploy project reports both missing properties. Both projects include shared commands, so use only options and dependencies available in both. Keep CLI-specific commands out of the other CLI’s import graph, since TypeScript follows imports beyond the files matched by `include`.
+
+### Recording each CLI in Vitest
+
+If you use `politty/vite`, give each CLI a Vitest project with its own tsconfig.
 
 ```typescript
 import { defineConfig } from "vitest/config";
@@ -161,11 +242,11 @@ export default defineConfig({
   test: {
     projects: [
       {
-        plugins: [politty({ tsconfig: "./tsconfig.build.json" })],
+        plugins: [politty({ tsconfig: "./src/build/tsconfig.json" })],
         test: { name: "build-cli", include: ["src/build/**/*.test.ts"] },
       },
       {
-        plugins: [politty({ tsconfig: "./tsconfig.deploy.json" })],
+        plugins: [politty({ tsconfig: "./src/deploy/tsconfig.json" })],
         test: { name: "deploy-cli", include: ["src/deploy/**/*.test.ts"] },
       },
     ],
