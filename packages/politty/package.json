@@ -84,7 +84,7 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "tsdown": "0.23.10",
+    "tsdown": "0.23.11",
     "typescript": "7.1.2",
     "zod": "4.6.7"
   },
