@@ -22,6 +22,13 @@ describe("defineCommand", () => {
       expect(cmd.description).toBe("A test CLI");
     });
 
+    it("exposes only declared keys and metadata without a local args schema", () => {
+      const command = defineCommand({ name: "list", run: (args) => args });
+      type Args = Parameters<typeof command.run>[0];
+      expectTypeOf<Args>().toHaveProperty("$deps");
+      expectTypeOf<Args>().not.toHaveProperty("undeclared");
+    });
+
     it("should create a command without optional fields", () => {
       const cmd = defineCommand({
         name: "minimal",

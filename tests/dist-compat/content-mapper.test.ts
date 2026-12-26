@@ -61,19 +61,23 @@ function write(dir: string, relative: string, content: string): void {
   fs.writeFileSync(file, content);
 }
 
-function createProject(
-  packageName: PackageName,
-  options: Record<string, unknown> | undefined,
-  verboseType = "boolean",
-): string {
+function createFixture(packageName: PackageName): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "politty-content-mapper-")));
   fixtures.push(dir);
-  const { dir: packageDir, schemaLibrary, schemas } = PACKAGES[packageName];
+  const { dir: packageDir, schemaLibrary } = PACKAGES[packageName];
   link(dir, packageName, path.join(rootDir, packageDir));
   link(dir, schemaLibrary, path.join(rootDir, packageDir, "node_modules", schemaLibrary));
   for (const compiler of Object.keys(COMPILERS)) {
     link(dir, compiler, path.join(coreModules, compiler));
   }
+  return dir;
+}
+
+function createConfiguredProject(
+  packageName: PackageName,
+  options: Record<string, unknown> | undefined,
+): string {
+  const dir = createFixture(packageName);
   write(
     dir,
     "tsconfig.json",
@@ -95,6 +99,16 @@ function createProject(
       ],
     }),
   );
+  return dir;
+}
+
+function createProject(
+  packageName: PackageName,
+  options: Record<string, unknown> | undefined,
+  verboseType = "boolean",
+): string {
+  const dir = createConfiguredProject(packageName, options);
+  const { schemas } = PACKAGES[packageName];
   write(
     dir,
     "src/main.ts",
@@ -124,10 +138,10 @@ export const build = defineCommand({
   return dir;
 }
 
-function typeCheck(compiler: keyof typeof COMPILERS, dir: string) {
+function typeCheck(compiler: keyof typeof COMPILERS, dir: string, mode: "-p" | "-b" = "-p") {
   const result = spawnSync(
     process.execPath,
-    [path.join(dir, "node_modules", COMPILERS[compiler]), "-p", dir, "--runExternalCode"],
+    [path.join(dir, "node_modules", COMPILERS[compiler]), mode, dir, "--runExternalCode"],
     { cwd: dir, encoding: "utf8", timeout: 60_000 },
   );
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -151,6 +165,103 @@ describe.each(Object.keys(COMPILERS) as (keyof typeof COMPILERS)[])(
         expect(wrong.output).toMatch(/Type 'boolean' is not assignable to type 'string'/);
       },
     );
+
+    it("isolates global args and deps for two bins and checks shared commands under both", () => {
+      const dir = createFixture("politty");
+      write(
+        dir,
+        "package.json",
+        JSON.stringify({
+          type: "module",
+          bin: { build: "./dist/build.js", deploy: "./dist/deploy.js" },
+        }),
+      );
+      write(
+        dir,
+        "tsconfig.json",
+        JSON.stringify({
+          files: [],
+          references: [{ path: "./src/build" }, { path: "./src/deploy" }],
+        }),
+      );
+      write(
+        dir,
+        "tsconfig.base.json",
+        JSON.stringify({
+          compilerOptions: {
+            strict: true,
+            module: "NodeNext",
+            composite: true,
+            rootDir: "./src",
+            noEmit: true,
+          },
+        }),
+      );
+      for (const [bin, option, type, dep] of [
+        ["build", "verbose", "boolean", "db"],
+        ["deploy", "config", "string", "api"],
+      ]) {
+        write(
+          dir,
+          `src/${bin}/tsconfig.json`,
+          JSON.stringify({
+            extends: "../../tsconfig.base.json",
+            contentMappers: [
+              { package: "politty", extensions: [".politty"], options: { entry: "./main.ts" } },
+            ],
+            include: ["./**/*.ts", "../shared/**/*.ts"],
+          }),
+        );
+        write(
+          dir,
+          `src/${bin}/main.ts`,
+          `import { runMain } from "politty";
+import { z } from "zod";
+import { command } from "./command.js";
+
+void runMain(command, {
+  globalArgs: z.object({ ${option}: z.${type}() }),
+  deps: { ${dep}: 1 },
+});
+`,
+        );
+        write(
+          dir,
+          `src/${bin}/command.ts`,
+          `import { defineCommand } from "politty";
+
+export const command = defineCommand({
+  name: "${bin}",
+  run(args) {
+    const option: ${type} = args.${option};
+    const dep: number | undefined = args.$deps?.${dep};
+  },
+});
+`,
+        );
+      }
+      expect(typeCheck(compiler, dir, "-b")).toEqual({ status: 0, output: "" });
+
+      write(
+        dir,
+        "src/shared/list.ts",
+        `import { defineCommand } from "politty";
+
+defineCommand({
+  name: "list",
+  run(args) {
+    if (args.verbose) return args.$deps?.db;
+    if (args.config) return args.$deps?.api;
+  },
+});
+`,
+      );
+      const result = typeCheck(compiler, dir, "-b");
+      expect(result.status).not.toBe(0);
+      for (const key of ["verbose", "config", "db", "api"]) {
+        expect(result.output).toContain(`Property '${key}' does not exist`);
+      }
+    });
 
     it("types a union of global option shapes as one object", () => {
       const dir = createProject("@politty/zod", { entry: "./src/main.ts" });
@@ -261,7 +372,7 @@ export const show = defineCommand({
 });
 `;
       function depsProject(options: string, body: string, deps = DEPS) {
-        const dir = createProject("@politty/zod", { entry: "./src/main.ts" });
+        const dir = createConfiguredProject("@politty/zod", { entry: "./src/main.ts" });
         write(dir, "src/deps.ts", deps);
         write(dir, "src/main.ts", MAIN(options));
         write(dir, "src/commands/show.ts", SHOW(body));
