@@ -15,7 +15,7 @@ From simple scripts to complex CLI tools with subcommands, validation, and auto-
 - **Flexible Argument Definition**: Support for positional arguments, flags, aliases, arrays, and environment variable fallbacks
 - **Nested Commands**: Build Git-style subcommands (with lazy loading support)
 - **Lifecycle Management**: Guaranteed `setup` → `run` → `cleanup` execution order
-- **Signal Handling**: Proper SIGINT/SIGTERM handling with guaranteed cleanup execution
+- **Signal Handling**: Proper SIGINT/SIGTERM/SIGHUP handling with guaranteed cleanup execution
 
 ## Documentation
 
