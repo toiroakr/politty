@@ -186,7 +186,7 @@ snapshots:
 		"excludeLinksFromLockfile": false,
 		"linkWorkspacePackages": false,
 		"overrides": {
-			"editorconfig>minimatch": "^11.0.18",
+			"editorconfig>minimatch": "^11.0.19",
 		},
 	},
 
@@ -2615,7 +2615,7 @@ snapshots:
 			"dependencies": {
 				"@one-ini/wasm": "0.2.1",
 				"commander": "14.0.3",
-				"minimatch": "11.0.18",
+				"minimatch": "11.0.19",
 				"semver": "7.8.5",
 			},
 		},
@@ -3084,8 +3084,8 @@ snapshots:
 			},
 		},
 
-		"minimatch@11.0.18": {
-			"integrity": "sha512-sL8R+gWZvASkF/qbV/71se5RXpyx5SkNvOZbJUVQX5fHHVnuMKJ5nm3l+pAyr+nlaYuKdRJLikWQDD4w324DvA==",
+		"minimatch@11.0.19": {
+			"integrity": "sha512-k74Kq8GIMPEh/ygepGxIYNv/AMT1lf98ckFRB9HnSAkGdEjyXih2Y+kb/jGLU8myZtadZa2ldDunKROH4rEn6Q==",
 			"engines": {"node": "20 || >=22"},
 			"dependencies": {
 				"@isaacs/nonrecursive-glob-match": "1.1.9",
