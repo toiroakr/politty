@@ -38,7 +38,7 @@
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "@vitest/coverage-v8": "5.1.2",
     "fast-check": "5.0.1",
-    "knip": "6.56.2",
+    "knip": "6.57.0",
     "lefthook": "2.3.3",
     "organize-imports-cli": "1.0.3",
     "oxfmt": "0.83.0",
