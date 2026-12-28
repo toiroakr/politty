@@ -214,7 +214,8 @@ export interface GracefulShutdownOptions {
   /**
    * How long the process may go on after SIGHUP, or an `EIO` write error on a
    * terminal, in milliseconds. It then exits with code 1, whether or not `run`
-   * and the cleanups are done. Defaults to 30000; `Infinity` sets no limit.
+   * and the cleanups are done. Defaults to 30000; a longer finite value than a timer can wait (about 24.8 days)
+   * is shortened to that, and `Infinity` sets no limit.
    */
   terminalCloseTimeoutMs?: number | undefined;
 }

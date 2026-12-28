@@ -772,4 +772,43 @@ describe("executeLifecycle stop signals", () => {
     expect(process.listenerCount("SIGHUP")).toBe(before);
     expect(exit).toHaveBeenCalledWith(0);
   });
+
+  it.each<{ path: string; argv: string[]; setup?: () => void; exitCode: number }>([
+    { path: "--help", argv: ["--help"], exitCode: 0 },
+    { path: "an unknown option", argv: ["--nope"], exitCode: 2 },
+    {
+      path: "a failing global setup",
+      argv: [],
+      setup: () => {
+        throw new Error("setup failed");
+      },
+      exitCode: 1,
+    },
+  ])(
+    "keeps handling SIGHUP during the global cleanup after $path",
+    async ({ argv, setup, exitCode }) => {
+      using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+      using _log = vi.spyOn(console, "log").mockImplementation(() => {});
+      using _error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const originalArgv = process.argv;
+      process.argv = [...originalArgv.slice(0, 2), ...argv];
+      const before = process.listenerCount("SIGHUP");
+      const during: number[] = [];
+      const cmd = defineCommand({ name: "test", args: z.strictObject({}), run: () => {} });
+
+      try {
+        await runMain(cmd, {
+          ...(setup && { setup }),
+          cleanup: () => {
+            during.push(process.listenerCount("SIGHUP"));
+          },
+        });
+      } finally {
+        process.argv = originalArgv;
+      }
+
+      expect(during[0]).toBe(before + 1);
+      expect(exit.mock.calls[0]).toEqual([exitCode]);
+    },
+  );
 });

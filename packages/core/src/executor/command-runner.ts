@@ -1,4 +1,3 @@
-import { errorMonitor } from "node:events";
 import { getFieldValue } from "../adapter/unflatten.js";
 import type { ResolvedFieldMeta } from "../core/schema-extractor.js";
 import { loadRequiredPackages } from "../package-requirements.js";
@@ -12,9 +11,9 @@ import type {
   StopSignal,
 } from "../types.js";
 import { createLogCollector, emptyLogs, mergeLogs } from "./log-collector.js";
+import { createTerminalCloseGuard } from "./terminal-close.js";
 
 const STOP_SIGNALS: readonly StopSignal[] = ["SIGINT", "SIGTERM", "SIGHUP"];
-const DEFAULT_TERMINAL_CLOSE_TIMEOUT_MS = 30_000;
 
 /**
  * Options for lifecycle execution
@@ -82,27 +81,17 @@ export async function executeLifecycle<TResult = unknown>(
 
   // Signal handler
   let signalHandler: ((signal: NodeJS.Signals) => Promise<void>) | undefined;
-  // What a closed terminal does: a stop request at first, later only the deadline
-  let onHangup: (() => void) | undefined;
-  // What keeps cleanup alive through SIGHUP once signals no longer interrupt
-  let ignoreHangup: (() => void) | undefined;
-  let terminalClosed = false;
-  // A write to a closed terminal can fail with EIO before its SIGHUP is delivered. Observed
-  // through `errorMonitor`: an `error` listener would make `console` throw what it discards
-  const onOutputError = (e: NodeJS.ErrnoException) => {
-    if (!terminalClosed && e.code === "EIO") onHangup?.();
-  };
+  const guard = createTerminalCloseGuard(() =>
+    typeof command.gracefulShutdown === "object"
+      ? command.gracefulShutdown?.terminalCloseTimeoutMs
+      : undefined,
+  );
   const stopInterrupting = () => {
     if (!signalHandler) return;
     // Added before the removal, so that SIGHUP stays listened to
-    if (ignoreHangup && !terminalClosed) process.on("SIGHUP", ignoreHangup);
+    guard.ignoreHangup();
     for (const signal of STOP_SIGNALS) process.off(signal, signalHandler);
     signalHandler = undefined;
-    onHangup = ignoreHangup;
-  };
-  const release = () => {
-    if (ignoreHangup) process.off("SIGHUP", ignoreHangup);
-    for (const output of [process.stdout, process.stderr]) output.off(errorMonitor, onOutputError);
   };
 
   if (_options.handleSignals) {
@@ -154,35 +143,11 @@ export async function executeLifecycle<TResult = unknown>(
       process.exit(1);
     };
 
-    // A closed terminal fails every write, and its shell can send SIGHUP again
-    const outliveTerminal = () => {
-      terminalClosed = true;
-      // Added before the removal: with no listener in between, a SIGHUP would end the process
-      process.on("SIGHUP", () => {});
-      if (signalHandler) process.off("SIGHUP", signalHandler);
-      for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
-
-      // No one is left to stop a command that hangs from here
-      const given =
-        typeof command.gracefulShutdown === "object"
-          ? command.gracefulShutdown?.terminalCloseTimeoutMs
-          : undefined;
-      const timeout =
-        typeof given === "number" && given >= 0 ? given : DEFAULT_TERMINAL_CLOSE_TIMEOUT_MS;
-      // Not unref'ed: a shutdown left with nothing else to wait on would exit with code 0.
-      // setTimeout fires at once for a delay over 2 ** 31 - 1
-      if (timeout !== Number.POSITIVE_INFINITY) {
-        setTimeout(() => process.exit(1), Math.min(timeout, 2 ** 31 - 1));
-      }
-    };
-
-    ignoreHangup = () => {
-      if (!terminalClosed) outliveTerminal();
-    };
-    onHangup = () => void signalHandler?.("SIGHUP");
-
     signalHandler = (signal: NodeJS.Signals) => {
-      if (signal === "SIGHUP") outliveTerminal();
+      if (signal === "SIGHUP") {
+        guard.close();
+        if (signalHandler) process.off("SIGHUP", signalHandler);
+      }
       const alreadyStopping = stopController.signal.aborted;
       stopController.abort();
       const { gracefulShutdown } = command;
@@ -199,9 +164,7 @@ export async function executeLifecycle<TResult = unknown>(
     };
 
     for (const signal of STOP_SIGNALS) process.on(signal, signalHandler);
-    for (const output of [process.stdout, process.stderr]) {
-      if (output.isTTY) output.on(errorMonitor, onOutputError);
-    }
+    guard.watchOutputs(() => void signalHandler?.("SIGHUP"));
   }
 
   try {
@@ -259,8 +222,8 @@ export async function executeLifecycle<TResult = unknown>(
     }
   }
 
-  if (_options.deferRelease) _options.deferRelease(release);
-  else release();
+  if (_options.deferRelease) _options.deferRelease(guard.release);
+  else guard.release();
 
   // Stop log collection
   collector?.stop();
