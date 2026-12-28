@@ -13,6 +13,7 @@ import type {
 import { createLogCollector, emptyLogs, mergeLogs } from "./log-collector.js";
 
 const STOP_SIGNALS: readonly StopSignal[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+const DEFAULT_TERMINAL_CLOSE_TIMEOUT_MS = 30_000;
 
 /**
  * Options for lifecycle execution
@@ -75,6 +76,17 @@ export async function executeLifecycle<TResult = unknown>(
 
   // Signal handler
   let signalHandler: ((signal: NodeJS.Signals) => Promise<void>) | undefined;
+  let terminalClosed = false;
+  // A write to a closed terminal can fail with EIO before its SIGHUP is delivered
+  const onOutputError = function (this: NodeJS.WriteStream, e: NodeJS.ErrnoException) {
+    if (terminalClosed) return;
+    if (e.code !== "EIO") {
+      // Rethrow only when nothing else listens, so that the error ends the process as it would
+      if (this.listenerCount("error") === 1) throw e;
+    } else if (!interruption) {
+      void signalHandler?.("SIGHUP");
+    }
+  };
   const removeSignalHandler = () => {
     if (!signalHandler) return;
     for (const signal of STOP_SIGNALS) process.off(signal, signalHandler);
@@ -131,9 +143,21 @@ export async function executeLifecycle<TResult = unknown>(
 
     // A closed terminal fails every write, and its shell can send SIGHUP again
     const outliveTerminal = () => {
-      if (signalHandler) process.off("SIGHUP", signalHandler);
+      terminalClosed = true;
+      // Added before the removal: with no listener in between, a SIGHUP would end the process
       process.on("SIGHUP", () => {});
+      if (signalHandler) process.off("SIGHUP", signalHandler);
       for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
+
+      // No one is left to stop a command that hangs from here
+      const given =
+        typeof command.gracefulShutdown === "object"
+          ? command.gracefulShutdown?.terminalCloseTimeoutMs
+          : undefined;
+      const timeout =
+        typeof given === "number" && given >= 0 ? given : DEFAULT_TERMINAL_CLOSE_TIMEOUT_MS;
+      // setTimeout fires at once for a delay over 2 ** 31 - 1, such as Infinity
+      if (timeout < 2 ** 31) setTimeout(() => process.exit(1), timeout).unref();
     };
 
     signalHandler = (signal: NodeJS.Signals) => {
@@ -141,8 +165,11 @@ export async function executeLifecycle<TResult = unknown>(
       const alreadyStopping = stopController.signal.aborted;
       stopController.abort();
       const { gracefulShutdown } = command;
+      // Not `??`: an untyped caller can pass a non-array, and `includes` on it would skip cleanup
       const interruptOn: readonly NodeJS.Signals[] =
-        typeof gracefulShutdown === "object" ? gracefulShutdown.interruptOn : STOP_SIGNALS;
+        typeof gracefulShutdown === "object" && Array.isArray(gracefulShutdown?.interruptOn)
+          ? gracefulShutdown.interruptOn
+          : STOP_SIGNALS;
       if (gracefulShutdown && running && !(alreadyStopping && interruptOn.includes(signal))) {
         return Promise.resolve();
       }
@@ -151,6 +178,7 @@ export async function executeLifecycle<TResult = unknown>(
     };
 
     for (const signal of STOP_SIGNALS) process.on(signal, signalHandler);
+    for (const output of [process.stdout, process.stderr]) output.on("error", onOutputError);
   }
 
   try {
@@ -188,6 +216,10 @@ export async function executeLifecycle<TResult = unknown>(
   } finally {
     running = false;
     removeSignalHandler();
+    // An interrupt is still cleaning up until the process exits
+    if (!interruption) {
+      for (const output of [process.stdout, process.stderr]) output.off("error", onOutputError);
+    }
   }
 
   if (interruption) {

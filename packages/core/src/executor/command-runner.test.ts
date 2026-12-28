@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineCommand } from "../core/command.js";
 import type * as PackageRequirements from "../package-requirements.js";
@@ -187,6 +187,29 @@ describe("executeLifecycle", () => {
 });
 
 describe("executeLifecycle stop signals", () => {
+  // A closed terminal leaves a deadline and listeners behind until the process exits
+  let restore: () => void;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const targets = [
+      [process, "SIGHUP"],
+      [process.stdout, "error"],
+      [process.stderr, "error"],
+    ] as const;
+    const before = targets.map(([target, event]) => target.listeners(event));
+    restore = () => {
+      targets.forEach(([target, event], i) => {
+        for (const listener of target.listeners(event)) {
+          if (!before[i]!.includes(listener)) target.off(event, listener as () => void);
+        }
+      });
+    };
+  });
+  afterEach(() => {
+    restore();
+    vi.useRealTimers();
+  });
+
   function deferred() {
     let resolve!: () => void;
     const promise = new Promise<void>((r) => {
@@ -355,5 +378,261 @@ describe("executeLifecycle stop signals", () => {
     expect(exit).toHaveBeenCalledWith(1);
     expect(run).not.toHaveBeenCalled();
     expect(result.exitCode).toBe(1);
+  });
+
+  it("keeps a SIGHUP listener at every moment while handling SIGHUP", async () => {
+    using _exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const started = deferred();
+    const finish = deferred();
+    const counts: number[] = [];
+    const onRemove = (event: string | symbol) => {
+      if (event === "SIGHUP") counts.push(process.listenerCount("SIGHUP"));
+    };
+    const cmd = defineCommand({
+      name: "test",
+      gracefulShutdown: true,
+      run: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+    });
+    const othersBefore = process.listenerCount("SIGHUP");
+
+    const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+    await started.promise;
+    process.on("removeListener", onRemove);
+    await sendStopSignal("SIGHUP");
+    process.off("removeListener", onRemove);
+    finish.resolve();
+    await lifecycle;
+
+    expect(Math.min(...counts)).toBeGreaterThan(othersBefore);
+  });
+
+  function outputError(code: string): NodeJS.ErrnoException {
+    return Object.assign(new Error(`write ${code}`), { code });
+  }
+
+  it.each(["stdout", "stderr"] as const)(
+    "stops the command when %s fails with EIO before SIGHUP arrives",
+    async (name) => {
+      using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+      const started = deferred();
+      const finish = deferred();
+      const cleanup = vi.fn();
+      const cmd = defineCommand({
+        name: "test",
+        run: async () => {
+          started.resolve();
+          await finish.promise;
+        },
+        cleanup,
+      });
+
+      const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+      await started.promise;
+      process[name].emit("error", outputError("EIO"));
+      finish.resolve();
+      const result = await lifecycle;
+
+      expect(cleanup).toHaveBeenCalledTimes(1);
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(result.exitCode).toBe(1);
+    },
+  );
+
+  it("does not run cleanup again when the output fails with EIO during an interrupt", async () => {
+    using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const started = deferred();
+    const finish = deferred();
+    const cleaning = deferred();
+    const finishCleanup = deferred();
+    const cleanup = vi.fn(async () => {
+      cleaning.resolve();
+      await finishCleanup.promise;
+    });
+    const cmd = defineCommand({
+      name: "test",
+      run: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+      cleanup,
+    });
+
+    const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+    await started.promise;
+    const interrupt = sendStopSignal();
+    await cleaning.promise;
+    process.stdout.emit("error", outputError("EIO"));
+    finishCleanup.resolve();
+    finish.resolve();
+    await interrupt;
+    await lifecycle;
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an output error other than EIO uncaught", async () => {
+    const started = deferred();
+    const finish = deferred();
+    const cmd = defineCommand({
+      name: "test",
+      run: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+    });
+    const listeners = process.stdout.listeners("error");
+    process.stdout.removeAllListeners("error");
+    try {
+      const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+      await started.promise;
+
+      expect(() => process.stdout.emit("error", outputError("EPIPE"))).toThrow("write EPIPE");
+
+      finish.resolve();
+      await lifecycle;
+      expect(process.stdout.listenerCount("error")).toBe(0);
+    } finally {
+      for (const listener of listeners) process.stdout.on("error", listener as () => void);
+    }
+  });
+
+  it.each<{ options: unknown }>([{ options: {} }, { options: { interruptOn: null } }])(
+    "interrupts on every stop signal with gracefulShutdown $options",
+    async ({ options }) => {
+      using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+      const started = deferred();
+      const finish = deferred();
+      const cmd = defineCommand({
+        name: "test",
+        gracefulShutdown: options as GracefulShutdownOptions,
+        run: async () => {
+          started.resolve();
+          await finish.promise;
+        },
+      });
+
+      const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+      await started.promise;
+      await sendStopSignal("SIGINT");
+      expect(exit).not.toHaveBeenCalled();
+      await sendStopSignal("SIGTERM");
+      finish.resolve();
+      const result = await lifecycle;
+
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(result.exitCode).toBe(1);
+    },
+  );
+
+  it.each<{
+    name: string;
+    gracefulShutdown: true | GracefulShutdownOptions;
+    close: () => Promise<void> | void;
+    deadline: number;
+  }>([
+    {
+      name: "SIGHUP",
+      gracefulShutdown: true,
+      close: () => sendStopSignal("SIGHUP"),
+      deadline: 30_000,
+    },
+    {
+      name: "an EIO output error",
+      gracefulShutdown: true,
+      close: () => void process.stdout.emit("error", outputError("EIO")),
+      deadline: 30_000,
+    },
+    {
+      name: "SIGHUP with its own terminalCloseTimeoutMs",
+      gracefulShutdown: { terminalCloseTimeoutMs: 60_000 },
+      close: () => sendStopSignal("SIGHUP"),
+      deadline: 60_000,
+    },
+  ])(
+    "exits a run that has not stopped $deadline ms after $name",
+    async ({ gracefulShutdown, close, deadline }) => {
+      using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+      const started = deferred();
+      const finish = deferred();
+      const cmd = defineCommand({
+        name: "test",
+        gracefulShutdown,
+        run: async () => {
+          started.resolve();
+          await finish.promise;
+        },
+      });
+
+      const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+      await started.promise;
+      await close();
+      vi.advanceTimersByTime(deadline - 1);
+      expect(exit).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(exit).toHaveBeenCalledWith(1);
+
+      finish.resolve();
+      await lifecycle;
+    },
+  );
+
+  it.each<{ name: string; gracefulShutdown: true | GracefulShutdownOptions; signal: StopSignal }>([
+    { name: "SIGINT", gracefulShutdown: true, signal: "SIGINT" },
+    {
+      name: "SIGHUP with terminalCloseTimeoutMs: Infinity",
+      gracefulShutdown: { terminalCloseTimeoutMs: Number.POSITIVE_INFINITY },
+      signal: "SIGHUP",
+    },
+  ])("sets no deadline on a stopping run after $name", async ({ gracefulShutdown, signal }) => {
+    using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const started = deferred();
+    const finish = deferred();
+    const cmd = defineCommand({
+      name: "test",
+      gracefulShutdown,
+      run: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+    });
+
+    const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+    await started.promise;
+    await sendStopSignal(signal);
+    vi.advanceTimersByTime(2 ** 31);
+    finish.resolve();
+    await lifecycle;
+
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("exits a cleanup that has not finished 30000 ms after SIGHUP", async () => {
+    using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const started = deferred();
+    const finish = deferred();
+    const finishCleanup = deferred();
+    const cmd = defineCommand({
+      name: "test",
+      run: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+      cleanup: () => finishCleanup.promise,
+    });
+
+    const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+    await started.promise;
+    const interrupt = sendStopSignal("SIGHUP");
+    vi.advanceTimersByTime(30_000);
+    expect(exit).toHaveBeenCalledWith(1);
+
+    finishCleanup.resolve();
+    finish.resolve();
+    await interrupt;
+    await lifecycle;
   });
 });

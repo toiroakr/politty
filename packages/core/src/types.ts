@@ -203,13 +203,20 @@ export interface CommandBase<
 /** A signal that asks a command run by `runMain` to stop */
 export type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
 
-/** How a `gracefulShutdown` command treats the stop signals after the first */
+/** How a `gracefulShutdown` command is stopped */
 export interface GracefulShutdownOptions {
   /**
    * The signals that interrupt `run` while it is stopping. The others are
-   * ignored until `run` settles.
+   * ignored until `run` settles, so an empty list leaves no signal that
+   * interrupts. Defaults to every stop signal.
    */
-  interruptOn: readonly StopSignal[];
+  interruptOn?: readonly StopSignal[] | undefined;
+  /**
+   * How long the process may go on after its terminal closes, in milliseconds,
+   * before it exits with code 1, whether or not `run` and `cleanup` are done.
+   * Defaults to 30000; `Infinity` sets no limit.
+   */
+  terminalCloseTimeoutMs?: number | undefined;
 }
 
 /**
@@ -230,8 +237,8 @@ export interface RunnableCommand<
    * `run` is executing: the first signal only aborts `args.$signal`, and the
    * exit code, error and cleanup follow how `run` settles. A second signal
    * interrupts as usual, or only one that `interruptOn` lists when options are
-   * given; a repeated SIGHUP counts as one. A signal before `run` starts always
-   * interrupts.
+   * given. A repeated SIGHUP is ignored, even when listed. A signal before `run`
+   * starts always interrupts.
    */
   gracefulShutdown?: boolean | GracefulShutdownOptions | undefined;
   /** Not settable alongside `run` (see `NonRunnableCommand.defaultSubCommand`) */

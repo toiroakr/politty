@@ -158,6 +158,23 @@ runMain(command);
 ${SIGNAL_BRIDGE}
 `;
 
+const NEVER_STOPPING_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  gracefulShutdown: { terminalCloseTimeoutMs: 200 },
+  run: async () => {
+    setInterval(() => {}, 1000);
+    console.log("READY");
+    await new Promise(() => {});
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
 const GRACEFUL_SLOW_CLEANUP_APP_CODE = `
 import { defineCommand, runMain } from "../packages/zod/src/index.js";
 
@@ -267,6 +284,12 @@ describe("Signal Handling", () => {
     );
 
     expect(output).toContain("CLEANUP_DONE");
+    expect(code).toBe(1);
+  }, 10000);
+
+  it("should end a command that does not stop after the terminal closes", async () => {
+    const { code } = await runSignalApp(NEVER_STOPPING_APP_CODE, ["READY"], ["SIGHUP"]);
+
     expect(code).toBe(1);
   }, 10000);
 

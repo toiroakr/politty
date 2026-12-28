@@ -953,10 +953,10 @@ interface Command<TArgsSchema, TArgs, TResult> {
   /**
    * End normally when `runMain` receives the first SIGINT/SIGTERM/SIGHUP during `run`,
    * which then only aborts `args.$signal` (an `AbortSignal`). A second signal interrupts,
-   * or only one listed in `{ interruptOn: ["SIGINT"] }`, and a signal before `run` starts
-   * always interrupts; runnable commands only
+   * or only one listed in `{ interruptOn: ["SIGINT"] }`; a repeated SIGHUP is ignored.
+   * A signal before `run` starts always interrupts; runnable commands only
    */
-  gracefulShutdown?: boolean | { interruptOn: readonly ("SIGINT" | "SIGTERM" | "SIGHUP")[] };
+  gracefulShutdown?: boolean | GracefulShutdownOptions;
   cleanup?: (context: CleanupContext<TArgs>) => void | Promise<void>;
   /** Additional notes */
   notes?: string;
@@ -966,6 +966,29 @@ interface Command<TArgsSchema, TArgs, TResult> {
 ```
 
 ---
+
+### `GracefulShutdownOptions`
+
+```typescript
+/** A signal that asks a command run by `runMain` to stop */
+type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
+
+interface GracefulShutdownOptions {
+  /**
+   * The signals that interrupt `run` while it is stopping. The others are ignored until
+   * `run` settles. A repeated SIGHUP is ignored even when SIGHUP is listed.
+   * Defaults to every stop signal.
+   */
+  interruptOn?: readonly StopSignal[];
+  /**
+   * How long the process may go on after its terminal closes, in milliseconds, before it
+   * exits with code 1. Defaults to 30000; `Infinity` sets no limit.
+   */
+  terminalCloseTimeoutMs?: number;
+}
+```
+
+See [Signal Handling](./recipes.md#signal-handling-ctrlc).
 
 ### `SubCommandsRecord`
 
