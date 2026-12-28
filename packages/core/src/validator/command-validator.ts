@@ -766,7 +766,7 @@ function checkGracefulShutdown(
   command: AnyCommand,
   commandPath: string[],
 ): CommandValidationError[] {
-  const loose = command as { name: string; run?: unknown; gracefulShutdown?: boolean };
+  const loose = command as { name: string; run?: unknown; gracefulShutdown?: unknown };
   if (!loose.gracefulShutdown || loose.run) return [];
   return [
     {

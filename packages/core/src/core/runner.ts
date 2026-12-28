@@ -476,7 +476,7 @@ function isInternalSubcommandInvocation(
  *
  * This function:
  * - Uses process.argv for arguments
- * - Handles SIGINT/SIGTERM signals
+ * - Handles SIGINT/SIGTERM/SIGHUP signals
  * - Calls process.exit with the appropriate exit code
  * - Invokes `command.runMainHook` once before parsing if set, so plug-ins
  *   like `withCompletionCommand` can fire detached background work

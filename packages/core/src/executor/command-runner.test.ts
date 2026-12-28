@@ -3,6 +3,7 @@ import { z } from "zod";
 import { defineCommand } from "../core/command.js";
 import type * as PackageRequirements from "../package-requirements.js";
 import { loadRequiredPackages } from "../package-requirements.js";
+import type { GracefulShutdownOptions, StopSignal } from "../types.js";
 import { executeLifecycle } from "./command-runner.js";
 
 vi.mock("../package-requirements.js", async (importOriginal) => {
@@ -15,7 +16,7 @@ vi.mock("../package-requirements.js", async (importOriginal) => {
  * - Execute setup → run → cleanup in sequence
  * - Support async run function
  * - Set appropriate exit code on error
- * - SIGINT/SIGTERM cleanup
+ * - SIGINT/SIGTERM/SIGHUP cleanup
  */
 describe("executeLifecycle", () => {
   it("should execute run function with validated args", async () => {
@@ -194,9 +195,8 @@ describe("executeLifecycle stop signals", () => {
     return { promise, resolve };
   }
 
-  async function sendStopSignal(): Promise<void> {
-    const listener = process.listeners("SIGINT").at(-1);
-    await listener?.("SIGINT");
+  async function sendStopSignal(signal: StopSignal = "SIGINT"): Promise<void> {
+    for (const listener of process.listeners(signal)) await listener(signal);
   }
 
   it("aborts args.$signal when a stop signal interrupts run", async () => {
@@ -275,14 +275,70 @@ describe("executeLifecycle stop signals", () => {
     expect(setup).not.toHaveBeenCalled();
   });
 
-  it("interrupts a gracefulShutdown command stopped before run starts", async () => {
+  it.each<{
+    gracefulShutdown: true | GracefulShutdownOptions;
+    signals: StopSignal[];
+    interrupted: boolean;
+  }>([
+    { gracefulShutdown: true, signals: ["SIGHUP", "SIGHUP"], interrupted: false },
+    { gracefulShutdown: true, signals: ["SIGHUP", "SIGTERM"], interrupted: true },
+    { gracefulShutdown: true, signals: ["SIGINT", "SIGTERM"], interrupted: true },
+    { gracefulShutdown: true, signals: ["SIGINT", "SIGHUP"], interrupted: true },
+    {
+      gracefulShutdown: { interruptOn: ["SIGINT"] },
+      signals: ["SIGINT", "SIGTERM", "SIGHUP"],
+      interrupted: false,
+    },
+    {
+      gracefulShutdown: { interruptOn: ["SIGINT"] },
+      signals: ["SIGTERM", "SIGINT"],
+      interrupted: true,
+    },
+    {
+      gracefulShutdown: { interruptOn: ["SIGINT"] },
+      signals: ["SIGINT", "SIGTERM", "SIGINT"],
+      interrupted: true,
+    },
+  ])(
+    "ends a run with gracefulShutdown $gracefulShutdown on $signals (interrupted: $interrupted)",
+    async ({ gracefulShutdown, signals, interrupted }) => {
+      using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+      const started = deferred();
+      const finish = deferred();
+      let stopRequest: AbortSignal | undefined;
+      const cmd = defineCommand({
+        name: "test",
+        gracefulShutdown,
+        run: async (args) => {
+          stopRequest = args.$signal;
+          started.resolve();
+          await finish.promise;
+        },
+      });
+
+      const lifecycle = executeLifecycle(cmd, {}, { handleSignals: true });
+      await started.promise;
+      for (const signal of signals) await sendStopSignal(signal);
+      finish.resolve();
+      const result = await lifecycle;
+
+      expect(stopRequest?.aborted).toBe(true);
+      expect(exit).toHaveBeenCalledTimes(interrupted ? 1 : 0);
+      expect(result.exitCode).toBe(interrupted ? 1 : 0);
+    },
+  );
+
+  it.each<{ gracefulShutdown: true | GracefulShutdownOptions }>([
+    { gracefulShutdown: true },
+    { gracefulShutdown: { interruptOn: ["SIGTERM"] } },
+  ])("interrupts a command stopped before run starts with $gracefulShutdown", async (options) => {
     using exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     const setupStarted = deferred();
     const finishSetup = deferred();
     const run = vi.fn();
     const cmd = defineCommand({
       name: "test",
-      gracefulShutdown: true,
+      ...options,
       setup: async () => {
         setupStarted.resolve();
         await finishSetup.promise;

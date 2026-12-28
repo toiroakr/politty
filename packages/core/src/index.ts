@@ -131,6 +131,7 @@ export type {
   // Global lifecycle context types
   GlobalCleanupContext,
   GlobalSetupContext,
+  GracefulShutdownOptions,
   LogEntry,
   LogLevel,
   LogStream,
@@ -149,6 +150,7 @@ export type {
   RunnableCommand,
   // Context types
   SetupContext,
+  StopSignal,
   SubCommandValue,
   // Subcommand types
   SubCommandsRecord,

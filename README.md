@@ -11,7 +11,7 @@ From simple scripts to complex CLI tools with subcommands, validation, and auto-
 - **Flexible Argument Definition**: Support for positional arguments, flags, aliases, arrays, and environment variable fallbacks
 - **Subcommands**: Build Git-style nested subcommands (with lazy loading and alias support)
 - **Lifecycle Management**: Guaranteed `setup` → `run` → `cleanup` execution order
-- **Signal Handling**: Proper SIGINT/SIGTERM handling with guaranteed cleanup execution
+- **Signal Handling**: Proper SIGINT/SIGTERM/SIGHUP handling with guaranteed cleanup execution
 - **Auto Help Generation**: Automatically generate help text from definitions, plus a `--help-json` flag for structured (JSON) help
 - **Interactive Prompts**: Prompt for missing arguments with pluggable adapters (clack, inquirer)
 - **Discriminated Union**: Support for mutually exclusive argument sets
