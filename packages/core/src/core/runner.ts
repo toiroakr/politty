@@ -11,6 +11,7 @@ import {
   resolveSubCommandAlias,
   resolveSubcommandWithAlias,
 } from "../executor/subcommand-router.js";
+import { createTerminalCloseGuard } from "../executor/terminal-close.js";
 import { resolveSubCommandMeta } from "../lazy.js";
 import { generateHelp, generateHelpData, type CommandContext } from "../output/help-generator.js";
 import { loadSubCommandsForHelp } from "../output/help-subcommand-loader.js";
@@ -301,6 +302,8 @@ interface InternalCommandOptions extends InternalRunOptions {
   _precedingArgs?: readonly string[] | undefined;
   /** Global cleanup hook for signal handling */
   _globalCleanup?: ((context: GlobalCleanupContext) => void | Promise<void>) | undefined;
+  /** Receives the function that ends the protection against a closed terminal */
+  _deferRelease?: ((release: () => void) => void) | undefined;
   /** AI coding agent detected once per run */
   _agent?: AgentInfo | undefined;
   /** Receives the global args of the deepest level reached, for recovery after a failure */
@@ -614,6 +617,7 @@ export async function runMain<TCommand extends AnyCommand>(
       await effectiveOptions.setup({ agent });
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
+      const release = guardGlobalCleanup();
       if (globalCleanup) {
         try {
           await globalCleanup({ error });
@@ -621,16 +625,21 @@ export async function runMain<TCommand extends AnyCommand>(
           // Swallow cleanup error when setup already failed
         }
       }
+      release();
       process.exit(1);
     }
   }
 
   const globalTrace: GlobalTrace = {};
+  let release: (() => void) | undefined;
   const result = await runCommandInternal(command, argv, {
     debug: effectiveOptions.debug,
     captureLogs: effectiveOptions.captureLogs,
     skipValidation: effectiveOptions.skipValidation,
     handleSignals: true,
+    _deferRelease: (end) => {
+      release = end;
+    },
     logger: effectiveOptions.logger,
     globalArgs: effectiveOptions.globalArgs,
     prompt: effectiveOptions.prompt,
@@ -656,6 +665,8 @@ export async function runMain<TCommand extends AnyCommand>(
   }
 
   // Global cleanup (always)
+  // No command lifecycle ran for --help, a parse error, and the like
+  release ??= guardGlobalCleanup();
   if (globalCleanup) {
     const cleanupCtx = buildCleanupContext(
       result,
@@ -671,8 +682,17 @@ export async function runMain<TCommand extends AnyCommand>(
   }
 
   await flushStandardStreams();
+  release();
 
   process.exit(result.exitCode);
+}
+
+/** Keeps a global cleanup that no command lifecycle protects alive through a closing terminal */
+function guardGlobalCleanup(): () => void {
+  const guard = createTerminalCloseGuard();
+  guard.watchOutputs();
+  guard.ignoreHangup();
+  return guard.release;
 }
 
 /**
@@ -829,6 +849,7 @@ async function runCommandInternal<TResult = unknown>(
           if (options.handleSignals) {
             // Direct exit bypasses runMain's cleanup, and global setup has
             // already run at this nested level, so run cleanup here too.
+            const release = guardGlobalCleanup();
             if (options._globalCleanup) {
               try {
                 await options._globalCleanup({ error: undefined });
@@ -837,6 +858,7 @@ async function runCommandInternal<TResult = unknown>(
               }
             }
             await flushStandardStreams();
+            release();
             // No `return`: a mocked process.exit (tests) must fall through to
             // the typed result so the recursion returns a valid RunResult.
             process.exit(exitCode);
@@ -1324,6 +1346,7 @@ async function runCommandInternal<TResult = unknown>(
         captureLogs: options.captureLogs,
         existingLogs: getCurrentLogs(),
         globalCleanup: options._globalCleanup,
+        deferRelease: options._deferRelease,
         packageDiscriminators: options._globalExtracted?.discriminator
           ? [options._globalExtracted.discriminator]
           : [],
@@ -1466,6 +1489,7 @@ async function runCommandInternal<TResult = unknown>(
       captureLogs: options.captureLogs,
       existingLogs: getCurrentLogs(),
       globalCleanup: options._globalCleanup,
+      deferRelease: options._deferRelease,
       packageDiscriminators: [
         parseResult.extractedFields?.discriminator,
         options._globalExtracted?.discriminator,

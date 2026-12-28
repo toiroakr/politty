@@ -158,6 +158,59 @@ runMain(command);
 ${SIGNAL_BRIDGE}
 `;
 
+const NEVER_STOPPING_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  gracefulShutdown: { terminalCloseTimeoutMs: 200 },
+  run: async () => {
+    setInterval(() => {}, 1000);
+    console.log("READY");
+    await new Promise(() => {});
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
+// Once run stops its interval, nothing but the deadline keeps the process alive
+const HANDLELESS_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  gracefulShutdown: { terminalCloseTimeoutMs: 200 },
+  run: async (args) => {
+    const interval = setInterval(() => {}, 1000);
+    args.$signal.addEventListener("abort", () => clearInterval(interval));
+    console.log("READY");
+    await new Promise(() => {});
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
+const SLOW_CLEANUP_AFTER_RUN_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  run: () => {},
+  cleanup: async () => {
+    console.log("CLEANING");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    console.log("CLEANUP_DONE");
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
 const GRACEFUL_SLOW_CLEANUP_APP_CODE = `
 import { defineCommand, runMain } from "../packages/zod/src/index.js";
 
@@ -206,6 +259,9 @@ function runSignalApp(
       stdio,
       cwd: join(__dirname, ".."),
       detached: !isWindows,
+      // An app that a broken deadline leaves running would outlive the test
+      timeout: 8000,
+      killSignal: "SIGKILL",
     });
 
     let output = "";
@@ -267,6 +323,29 @@ describe("Signal Handling", () => {
     );
 
     expect(output).toContain("CLEANUP_DONE");
+    expect(code).toBe(1);
+  }, 10000);
+
+  it("should not report success for a command left with nothing to wait on", async () => {
+    const { code } = await runSignalApp(HANDLELESS_APP_CODE, ["READY"], ["SIGHUP"]);
+
+    expect(code).toBe(1);
+  }, 10000);
+
+  it("should finish the cleanup that follows run when the terminal closes", async () => {
+    const { output, code } = await runSignalApp(
+      SLOW_CLEANUP_AFTER_RUN_APP_CODE,
+      ["CLEANING"],
+      ["SIGHUP"],
+    );
+
+    expect(output).toContain("CLEANUP_DONE");
+    expect(code).toBe(0);
+  }, 10000);
+
+  it("should end a command that does not stop after the terminal closes", async () => {
+    const { code } = await runSignalApp(NEVER_STOPPING_APP_CODE, ["READY"], ["SIGHUP"]);
+
     expect(code).toBe(1);
   }, 10000);
 

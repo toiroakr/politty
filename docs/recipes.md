@@ -258,7 +258,11 @@ export default defineConfig({
 
 ### Signal Handling (Ctrl+C)
 
-When using `runMain`, exit signals (SIGINT, SIGTERM, and SIGHUP, which a closing terminal sends) are automatically handled and the `cleanup` hook is executed. This ensures that `cleanup` is called even when the user interrupts the process.
+When using `runMain`, exit signals (SIGINT, SIGTERM, and SIGHUP, which a closing terminal sends) are automatically handled and the `cleanup` hook is executed. This ensures that `cleanup` is called even when the user interrupts the process. A write to a terminal that fails with `EIO`, as it does once the terminal has closed, stops the command the same way as SIGHUP.
+
+After SIGHUP or such a failed write, the process has 30 seconds to finish. It then exits with code 1 so that nothing is left behind with no one to stop it, even if `run`, `cleanup` or the global `cleanup` is still going; the ones that have not started by then do not run. A `gracefulShutdown` command with a longer shutdown can raise the limit with `gracefulShutdown: { terminalCloseTimeoutMs: 120_000 }`, or remove it with `Infinity`. Giving these options makes the command a `gracefulShutdown` one. On Windows, the system ends the process [about 10 seconds after the console window closes](https://nodejs.org/api/process.html#signal-events), whatever this limit is.
+
+Signals are handled from just before `setup` until `run` settles. A signal that arrives earlier, for example while the global `setup` runs or the `prompt` option of `runMain` waits for input, ends the process without `cleanup`.
 
 > **Note:** `runCommand` is intended for testing purposes and does not handle signals. Use `runMain` in production environments.
 
@@ -280,8 +284,9 @@ const serve = defineCommand({
 
 - Add the `abort` listener before the first `await` in `run`: a signal can arrive while `startServer()` is pending, and a listener added after the abort never fires.
 - If `run` throws after the stop request, for example an `AbortError` from an API that was given `args.$signal`, the command fails with that error as usual.
-- A second signal while `run` is still executing interrupts the command, so a shutdown that hangs can still be stopped. A repeated SIGHUP counts as one, since closing a terminal can send it twice. When the shutdown must not be cut short by a signal that no one typed, name the signals that interrupt it: with `gracefulShutdown: { interruptOn: ["SIGINT"] }`, only Ctrl+C does, and `run` settles through the SIGTERM that GitHub Actions sends a few seconds after the SIGINT that cancels a job.
-- A signal before `run` starts (during `setup`) also interrupts it. Once `run` has returned, `runMain` no longer handles signals: another one terminates the process at once, without finishing `cleanup` or running the global `cleanup`, as it does during an interrupted command's `cleanup`.
+- A second signal while `run` is still executing interrupts the command, so a shutdown that hangs can still be stopped. A repeated SIGHUP is ignored, even when `interruptOn` lists SIGHUP, since closing a terminal can send it twice. With an empty `interruptOn`, no signal interrupts a `run` that is stopping. When the shutdown must not be cut short by a signal that no one typed, name the signals that interrupt it: with `gracefulShutdown: { interruptOn: ["SIGINT"] }`, only Ctrl+C does, and `run` settles through the SIGTERM that GitHub Actions sends a few seconds after the SIGINT that cancels a job.
+- A signal before `run` starts (during `setup`) also interrupts it. Once `run` has returned, a closing terminal still lets `cleanup` and the global `cleanup` finish within the limit above. The same holds for the global `cleanup` when no `run` was reached, such as after `--help` or an invalid argument, with the default limit. Ctrl+C (SIGINT) and SIGTERM are no longer handled: one of them terminates the process at once, without finishing `cleanup` or running the global `cleanup`, as it does during an interrupted command's `cleanup`.
+- On GitHub Actions, the signals reach only the process that the step starts. In a `run:` step that is the shell, so start the CLI with `exec` (`run: exec my-cli serve`), or from a JavaScript action. The runner [sends SIGTERM 7.5 seconds after SIGINT and kills the process 2.5 seconds after that](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation), so `run` and `cleanup` must finish within about 10 seconds. A Windows runner sends Ctrl+Break instead of SIGTERM, which politty does not handle.
 - `args.$signal` is also aborted when a command without `gracefulShutdown` is interrupted, so `run` can stop in-flight work while `cleanup` runs. `runCommand` never aborts it; to test a `gracefulShutdown` command, call its `run` with your own signal, e.g. `serve.run({ port: 3000, $signal: controller.signal })`.
 - For a [`lazy()`](./advanced-features.md#lazy-loading) subcommand, set `gracefulShutdown` on the loaded command.
 

@@ -11,6 +11,7 @@ import type {
   StopSignal,
 } from "../types.js";
 import { createLogCollector, emptyLogs, mergeLogs } from "./log-collector.js";
+import { createTerminalCloseGuard } from "./terminal-close.js";
 
 const STOP_SIGNALS: readonly StopSignal[] = ["SIGINT", "SIGTERM", "SIGHUP"];
 
@@ -22,6 +23,11 @@ export interface ExecuteLifecycleOptions {
   packageDiscriminators?: readonly string[] | undefined;
   /** Handle signals (see `StopSignal`) */
   handleSignals?: boolean | undefined;
+  /**
+   * Takes over ending the protection against a closed terminal, so that it also covers
+   * what the caller runs next
+   */
+  deferRelease?: ((release: () => void) => void) | undefined;
   /** Capture console output */
   captureLogs?: boolean | undefined;
   /** Existing logs to include in result (from runCommandInternal) */
@@ -75,15 +81,23 @@ export async function executeLifecycle<TResult = unknown>(
 
   // Signal handler
   let signalHandler: ((signal: NodeJS.Signals) => Promise<void>) | undefined;
-  const removeSignalHandler = () => {
+  const guard = createTerminalCloseGuard(() =>
+    typeof command.gracefulShutdown === "object"
+      ? command.gracefulShutdown?.terminalCloseTimeoutMs
+      : undefined,
+  );
+  const stopInterrupting = () => {
     if (!signalHandler) return;
+    // Added before the removal, so that SIGHUP stays listened to
+    guard.ignoreHangup();
     for (const signal of STOP_SIGNALS) process.off(signal, signalHandler);
+    signalHandler = undefined;
   };
 
   if (_options.handleSignals) {
     const interrupt = async () => {
       // Remove listeners to prevent multiple calls
-      removeSignalHandler();
+      stopInterrupting();
 
       const signalError = new Error("Process interrupted");
       cleanupContext.error = signalError;
@@ -129,20 +143,19 @@ export async function executeLifecycle<TResult = unknown>(
       process.exit(1);
     };
 
-    // A closed terminal fails every write, and its shell can send SIGHUP again
-    const outliveTerminal = () => {
-      if (signalHandler) process.off("SIGHUP", signalHandler);
-      process.on("SIGHUP", () => {});
-      for (const output of [process.stdout, process.stderr]) output.on("error", () => {});
-    };
-
     signalHandler = (signal: NodeJS.Signals) => {
-      if (signal === "SIGHUP") outliveTerminal();
+      if (signal === "SIGHUP") {
+        guard.close();
+        if (signalHandler) process.off("SIGHUP", signalHandler);
+      }
       const alreadyStopping = stopController.signal.aborted;
       stopController.abort();
       const { gracefulShutdown } = command;
+      // Not `??`: an untyped caller can pass a non-array, and `includes` on it would skip cleanup
       const interruptOn: readonly NodeJS.Signals[] =
-        typeof gracefulShutdown === "object" ? gracefulShutdown.interruptOn : STOP_SIGNALS;
+        typeof gracefulShutdown === "object" && Array.isArray(gracefulShutdown?.interruptOn)
+          ? gracefulShutdown.interruptOn
+          : STOP_SIGNALS;
       if (gracefulShutdown && running && !(alreadyStopping && interruptOn.includes(signal))) {
         return Promise.resolve();
       }
@@ -151,6 +164,7 @@ export async function executeLifecycle<TResult = unknown>(
     };
 
     for (const signal of STOP_SIGNALS) process.on(signal, signalHandler);
+    guard.watchOutputs(() => void signalHandler?.("SIGHUP"));
   }
 
   try {
@@ -187,7 +201,7 @@ export async function executeLifecycle<TResult = unknown>(
     error = e instanceof Error ? e : new Error(String(e));
   } finally {
     running = false;
-    removeSignalHandler();
+    stopInterrupting();
   }
 
   if (interruption) {
@@ -207,6 +221,9 @@ export async function executeLifecycle<TResult = unknown>(
       }
     }
   }
+
+  if (_options.deferRelease) _options.deferRelease(guard.release);
+  else guard.release();
 
   // Stop log collection
   collector?.stop();
