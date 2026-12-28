@@ -564,6 +564,12 @@ describe("executeLifecycle stop signals", () => {
       close: () => sendStopSignal("SIGHUP"),
       deadline: 60_000,
     },
+    {
+      name: "SIGHUP with a terminalCloseTimeoutMs longer than a timer can wait",
+      gracefulShutdown: { terminalCloseTimeoutMs: 30 * 24 * 60 * 60 * 1000 },
+      close: () => sendStopSignal("SIGHUP"),
+      deadline: 2 ** 31 - 1,
+    },
   ])(
     "exits a run that has not stopped $deadline ms after $name",
     async ({ gracefulShutdown, close, deadline }) => {
@@ -648,8 +654,9 @@ describe("executeLifecycle stop signals", () => {
     await lifecycle;
   });
 
-  it("adds no error listener to an output that is not a terminal", async () => {
-    Object.defineProperty(process.stdout, "isTTY", { value: false, configurable: true });
+  // `console` discards write errors only on a stream that nothing listens to
+  it.each([true, false])("adds no error listener to an output whose isTTY is %s", async (isTTY) => {
+    Object.defineProperty(process.stdout, "isTTY", { value: isTTY, configurable: true });
     const before = process.stdout.listenerCount("error");
     let during: number | undefined;
     const cmd = defineCommand({

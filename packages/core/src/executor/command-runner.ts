@@ -1,3 +1,4 @@
+import { errorMonitor } from "node:events";
 import { getFieldValue } from "../adapter/unflatten.js";
 import type { ResolvedFieldMeta } from "../core/schema-extractor.js";
 import { loadRequiredPackages } from "../package-requirements.js";
@@ -86,15 +87,10 @@ export async function executeLifecycle<TResult = unknown>(
   // What keeps cleanup alive through SIGHUP once signals no longer interrupt
   let ignoreHangup: (() => void) | undefined;
   let terminalClosed = false;
-  // A write to a closed terminal can fail with EIO before its SIGHUP is delivered
-  const onOutputError = function (this: NodeJS.WriteStream, e: NodeJS.ErrnoException) {
-    if (terminalClosed) return;
-    if (e.code !== "EIO") {
-      // Rethrow only when nothing else listens, so that the error ends the process as it would
-      if (this.listenerCount("error") === 1) throw e;
-    } else {
-      onHangup?.();
-    }
+  // A write to a closed terminal can fail with EIO before its SIGHUP is delivered. Observed
+  // through `errorMonitor`: an `error` listener would make `console` throw what it discards
+  const onOutputError = (e: NodeJS.ErrnoException) => {
+    if (!terminalClosed && e.code === "EIO") onHangup?.();
   };
   const stopInterrupting = () => {
     if (!signalHandler) return;
@@ -106,7 +102,7 @@ export async function executeLifecycle<TResult = unknown>(
   };
   const release = () => {
     if (ignoreHangup) process.off("SIGHUP", ignoreHangup);
-    for (const output of [process.stdout, process.stderr]) output.off("error", onOutputError);
+    for (const output of [process.stdout, process.stderr]) output.off(errorMonitor, onOutputError);
   };
 
   if (_options.handleSignals) {
@@ -173,8 +169,11 @@ export async function executeLifecycle<TResult = unknown>(
           : undefined;
       const timeout =
         typeof given === "number" && given >= 0 ? given : DEFAULT_TERMINAL_CLOSE_TIMEOUT_MS;
-      // setTimeout fires at once for a delay over 2 ** 31 - 1, such as Infinity
-      if (timeout < 2 ** 31) setTimeout(() => process.exit(1), timeout).unref();
+      // Not unref'ed: a shutdown left with nothing else to wait on would exit with code 0.
+      // setTimeout fires at once for a delay over 2 ** 31 - 1
+      if (timeout !== Number.POSITIVE_INFINITY) {
+        setTimeout(() => process.exit(1), Math.min(timeout, 2 ** 31 - 1));
+      }
     };
 
     ignoreHangup = () => {
@@ -200,10 +199,8 @@ export async function executeLifecycle<TResult = unknown>(
     };
 
     for (const signal of STOP_SIGNALS) process.on(signal, signalHandler);
-    // Only a terminal reports EIO. A listener on another stream would make `console`
-    // stop discarding write errors such as the EPIPE of `| head`
     for (const output of [process.stdout, process.stderr]) {
-      if (output.isTTY) output.on("error", onOutputError);
+      if (output.isTTY) output.on(errorMonitor, onOutputError);
     }
   }
 
