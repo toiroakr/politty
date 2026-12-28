@@ -175,6 +175,23 @@ runMain(command);
 ${SIGNAL_BRIDGE}
 `;
 
+const SLOW_CLEANUP_AFTER_RUN_APP_CODE = `
+import { defineCommand, runMain } from "../packages/zod/src/index.js";
+
+const command = defineCommand({
+  name: "signal-test",
+  run: () => {},
+  cleanup: async () => {
+    console.log("CLEANING");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    console.log("CLEANUP_DONE");
+  },
+});
+
+runMain(command);
+${SIGNAL_BRIDGE}
+`;
+
 const GRACEFUL_SLOW_CLEANUP_APP_CODE = `
 import { defineCommand, runMain } from "../packages/zod/src/index.js";
 
@@ -285,6 +302,17 @@ describe("Signal Handling", () => {
 
     expect(output).toContain("CLEANUP_DONE");
     expect(code).toBe(1);
+  }, 10000);
+
+  it("should finish the cleanup that follows run when the terminal closes", async () => {
+    const { output, code } = await runSignalApp(
+      SLOW_CLEANUP_AFTER_RUN_APP_CODE,
+      ["CLEANING"],
+      ["SIGHUP"],
+    );
+
+    expect(output).toContain("CLEANUP_DONE");
+    expect(code).toBe(0);
   }, 10000);
 
   it("should end a command that does not stop after the terminal closes", async () => {

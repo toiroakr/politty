@@ -981,8 +981,8 @@ interface GracefulShutdownOptions {
    */
   interruptOn?: readonly StopSignal[];
   /**
-   * How long the process may go on after its terminal closes, in milliseconds, before it
-   * exits with code 1. Defaults to 30000; `Infinity` sets no limit.
+   * How long the process may go on after SIGHUP, or an `EIO` write error on a terminal,
+   * in milliseconds, before it exits with code 1. Defaults to 30000; `Infinity` sets no limit.
    */
   terminalCloseTimeoutMs?: number;
 }

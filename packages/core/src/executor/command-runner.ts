@@ -23,6 +23,11 @@ export interface ExecuteLifecycleOptions {
   packageDiscriminators?: readonly string[] | undefined;
   /** Handle signals (see `StopSignal`) */
   handleSignals?: boolean | undefined;
+  /**
+   * Takes over ending the protection against a closed terminal, so that it also covers
+   * what the caller runs next
+   */
+  deferRelease?: ((release: () => void) => void) | undefined;
   /** Capture console output */
   captureLogs?: boolean | undefined;
   /** Existing logs to include in result (from runCommandInternal) */
@@ -76,6 +81,10 @@ export async function executeLifecycle<TResult = unknown>(
 
   // Signal handler
   let signalHandler: ((signal: NodeJS.Signals) => Promise<void>) | undefined;
+  // What a closed terminal does: a stop request at first, later only the deadline
+  let onHangup: (() => void) | undefined;
+  // What keeps cleanup alive through SIGHUP once signals no longer interrupt
+  let ignoreHangup: (() => void) | undefined;
   let terminalClosed = false;
   // A write to a closed terminal can fail with EIO before its SIGHUP is delivered
   const onOutputError = function (this: NodeJS.WriteStream, e: NodeJS.ErrnoException) {
@@ -83,19 +92,27 @@ export async function executeLifecycle<TResult = unknown>(
     if (e.code !== "EIO") {
       // Rethrow only when nothing else listens, so that the error ends the process as it would
       if (this.listenerCount("error") === 1) throw e;
-    } else if (!interruption) {
-      void signalHandler?.("SIGHUP");
+    } else {
+      onHangup?.();
     }
   };
-  const removeSignalHandler = () => {
+  const stopInterrupting = () => {
     if (!signalHandler) return;
+    // Added before the removal, so that SIGHUP stays listened to
+    if (ignoreHangup && !terminalClosed) process.on("SIGHUP", ignoreHangup);
     for (const signal of STOP_SIGNALS) process.off(signal, signalHandler);
+    signalHandler = undefined;
+    onHangup = ignoreHangup;
+  };
+  const release = () => {
+    if (ignoreHangup) process.off("SIGHUP", ignoreHangup);
+    for (const output of [process.stdout, process.stderr]) output.off("error", onOutputError);
   };
 
   if (_options.handleSignals) {
     const interrupt = async () => {
       // Remove listeners to prevent multiple calls
-      removeSignalHandler();
+      stopInterrupting();
 
       const signalError = new Error("Process interrupted");
       cleanupContext.error = signalError;
@@ -160,6 +177,11 @@ export async function executeLifecycle<TResult = unknown>(
       if (timeout < 2 ** 31) setTimeout(() => process.exit(1), timeout).unref();
     };
 
+    ignoreHangup = () => {
+      if (!terminalClosed) outliveTerminal();
+    };
+    onHangup = () => void signalHandler?.("SIGHUP");
+
     signalHandler = (signal: NodeJS.Signals) => {
       if (signal === "SIGHUP") outliveTerminal();
       const alreadyStopping = stopController.signal.aborted;
@@ -178,7 +200,11 @@ export async function executeLifecycle<TResult = unknown>(
     };
 
     for (const signal of STOP_SIGNALS) process.on(signal, signalHandler);
-    for (const output of [process.stdout, process.stderr]) output.on("error", onOutputError);
+    // Only a terminal reports EIO. A listener on another stream would make `console`
+    // stop discarding write errors such as the EPIPE of `| head`
+    for (const output of [process.stdout, process.stderr]) {
+      if (output.isTTY) output.on("error", onOutputError);
+    }
   }
 
   try {
@@ -215,11 +241,7 @@ export async function executeLifecycle<TResult = unknown>(
     error = e instanceof Error ? e : new Error(String(e));
   } finally {
     running = false;
-    removeSignalHandler();
-    // An interrupt is still cleaning up until the process exits
-    if (!interruption) {
-      for (const output of [process.stdout, process.stderr]) output.off("error", onOutputError);
-    }
+    stopInterrupting();
   }
 
   if (interruption) {
@@ -239,6 +261,9 @@ export async function executeLifecycle<TResult = unknown>(
       }
     }
   }
+
+  if (_options.deferRelease) _options.deferRelease(release);
+  else release();
 
   // Stop log collection
   collector?.stop();

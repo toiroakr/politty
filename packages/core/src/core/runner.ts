@@ -301,6 +301,8 @@ interface InternalCommandOptions extends InternalRunOptions {
   _precedingArgs?: readonly string[] | undefined;
   /** Global cleanup hook for signal handling */
   _globalCleanup?: ((context: GlobalCleanupContext) => void | Promise<void>) | undefined;
+  /** Receives the function that ends the protection against a closed terminal */
+  _deferRelease?: ((release: () => void) => void) | undefined;
   /** AI coding agent detected once per run */
   _agent?: AgentInfo | undefined;
   /** Receives the global args of the deepest level reached, for recovery after a failure */
@@ -626,11 +628,15 @@ export async function runMain<TCommand extends AnyCommand>(
   }
 
   const globalTrace: GlobalTrace = {};
+  let release: (() => void) | undefined;
   const result = await runCommandInternal(command, argv, {
     debug: effectiveOptions.debug,
     captureLogs: effectiveOptions.captureLogs,
     skipValidation: effectiveOptions.skipValidation,
     handleSignals: true,
+    _deferRelease: (end) => {
+      release = end;
+    },
     logger: effectiveOptions.logger,
     globalArgs: effectiveOptions.globalArgs,
     prompt: effectiveOptions.prompt,
@@ -671,6 +677,7 @@ export async function runMain<TCommand extends AnyCommand>(
   }
 
   await flushStandardStreams();
+  release?.();
 
   process.exit(result.exitCode);
 }
@@ -1324,6 +1331,7 @@ async function runCommandInternal<TResult = unknown>(
         captureLogs: options.captureLogs,
         existingLogs: getCurrentLogs(),
         globalCleanup: options._globalCleanup,
+        deferRelease: options._deferRelease,
         packageDiscriminators: options._globalExtracted?.discriminator
           ? [options._globalExtracted.discriminator]
           : [],
@@ -1466,6 +1474,7 @@ async function runCommandInternal<TResult = unknown>(
       captureLogs: options.captureLogs,
       existingLogs: getCurrentLogs(),
       globalCleanup: options._globalCleanup,
+      deferRelease: options._deferRelease,
       packageDiscriminators: [
         parseResult.extractedFields?.discriminator,
         options._globalExtracted?.discriminator,
