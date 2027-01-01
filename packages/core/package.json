@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@clack/prompts": "1.2.0",
-    "@inquirer/prompts": "10.0.2",
+    "@inquirer/prompts": "10.0.3",
     "@types/node": "26.6.12",
     "detect-agent": "1.2.0",
     "tsrs": "7.1.0",
