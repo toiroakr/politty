@@ -117,6 +117,9 @@
       "exec": [
         "node",
         "dist/content-mapper.js"
+      ],
+      "extensions": [
+        ".politty"
       ]
     }
   },

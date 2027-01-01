@@ -202,9 +202,7 @@ Use the same configuration in `src/build/tsconfig.json` and `src/deploy/tsconfig
 ```json
 {
   "extends": "../../tsconfig.base.json",
-  "contentMappers": [
-    { "package": "politty", "extensions": [".politty"], "options": { "entry": "./main.ts" } }
-  ],
+  "contentMappers": [{ "package": "politty", "options": { "entry": "./main.ts" } }],
   "include": ["./**/*.ts", "../shared/**/*.ts"]
 }
 ```

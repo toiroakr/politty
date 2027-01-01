@@ -271,9 +271,7 @@ Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/z
 ```jsonc
 {
   "compilerOptions": {/* ... */},
-  "contentMappers": [
-    { "package": "politty", "extensions": [".politty"], "options": { "entry": "./src/cli.ts" } },
-  ],
+  "contentMappers": [{ "package": "politty", "options": { "entry": "./src/cli.ts" } }],
 }
 ```
 

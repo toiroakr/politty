@@ -7,7 +7,7 @@ const GLOBAL_ARGS_NOTE = [
   "// TypeScript does not read this file. politty's content mapper derives GlobalArgs from the",
   "// globalArgs schema your entry passes to runMain, so commands get typed global args without",
   "// createDefineCommand or a hand-written `declare module` augmentation.",
-  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "<this package>", "extensions": [".politty"] }]',
+  '// Enable it in tsconfig.json: "contentMappers": [{ "package": "<this package>" }]',
   "",
 ].join("\n");
 
