@@ -76,6 +76,7 @@ function createFixture(packageName: PackageName): string {
 function createConfiguredProject(
   packageName: PackageName,
   options: Record<string, unknown> | undefined,
+  extensions?: string[],
 ): string {
   const dir = createFixture(packageName);
   write(
@@ -95,7 +96,7 @@ function createConfiguredProject(
       },
       include: ["src/**/*.ts"],
       contentMappers: [
-        { package: packageName, extensions: [".politty"], ...(options && { options }) },
+        { package: packageName, ...(extensions && { extensions }), ...(options && { options }) },
       ],
     }),
   );
@@ -106,8 +107,9 @@ function createProject(
   packageName: PackageName,
   options: Record<string, unknown> | undefined,
   verboseType = "boolean",
+  extensions?: string[],
 ): string {
-  const dir = createConfiguredProject(packageName, options);
+  const dir = createConfiguredProject(packageName, options, extensions);
   const { schemas } = PACKAGES[packageName];
   write(
     dir,
@@ -166,6 +168,16 @@ describe.each(Object.keys(COMPILERS) as (keyof typeof COMPILERS)[])(
       },
     );
 
+    it("accepts a tsconfig that lists the extensions itself", () => {
+      const check = (verboseType: string) =>
+        typeCheck(
+          compiler,
+          createProject("politty", { entry: "./src/main.ts" }, verboseType, [".politty"]),
+        );
+      expect(check("boolean")).toEqual({ status: 0, output: "" });
+      expect(check("string").output).toMatch(/Type 'boolean' is not assignable to type 'string'/);
+    });
+
     it("isolates global args and deps for two bins and checks shared commands under both", () => {
       const dir = createFixture("politty");
       write(
@@ -206,9 +218,7 @@ describe.each(Object.keys(COMPILERS) as (keyof typeof COMPILERS)[])(
           `src/${bin}/tsconfig.json`,
           JSON.stringify({
             extends: "../../tsconfig.base.json",
-            contentMappers: [
-              { package: "politty", extensions: [".politty"], options: { entry: "./main.ts" } },
-            ],
+            contentMappers: [{ package: "politty", options: { entry: "./main.ts" } }],
             include: ["./**/*.ts", "../shared/**/*.ts"],
           }),
         );
