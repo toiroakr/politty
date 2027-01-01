@@ -186,7 +186,7 @@ snapshots:
 		"excludeLinksFromLockfile": false,
 		"linkWorkspacePackages": false,
 		"overrides": {
-			"editorconfig>minimatch": "^11.0.22",
+			"editorconfig>minimatch": "^11.0.23",
 		},
 	},
 
@@ -1102,8 +1102,8 @@ snapshots:
 			},
 		},
 
-		"@isaacs/nonrecursive-glob-match@1.1.10": {
-			"integrity": "sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==",
+		"@isaacs/nonrecursive-glob-match@1.1.11": {
+			"integrity": "sha512-sOusAQgGncjOTVw+B4F9fZOiyW4Azu+iMCg7zGOSCCUE6G3NgYL7FITkl2vb1sKbSTbZq+7vbd9OYqcGi4ls2g==",
 		},
 
 		"@jridgewell/resolve-uri@3.1.2": {
@@ -2623,7 +2623,7 @@ snapshots:
 			"dependencies": {
 				"@one-ini/wasm": "0.2.1",
 				"commander": "14.0.3",
-				"minimatch": "11.0.22",
+				"minimatch": "11.0.23",
 				"semver": "7.8.5",
 			},
 		},
@@ -3080,11 +3080,11 @@ snapshots:
 			},
 		},
 
-		"minimatch@11.0.22": {
-			"integrity": "sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA==",
+		"minimatch@11.0.23": {
+			"integrity": "sha512-WHiydKyU5ZyO/Oyu3Cvgzx/P6Gxh8B7Gef9f+AprkOKVyFkCFuxPxvf1zCG1RUiQ1XkKINqazRCtpQSWgAm4Hw==",
 			"engines": {"node": "20 || >=22"},
 			"dependencies": {
-				"@isaacs/nonrecursive-glob-match": "1.1.10",
+				"@isaacs/nonrecursive-glob-match": "1.1.11",
 				"brace-expansion": "5.1.6",
 			},
 		},
