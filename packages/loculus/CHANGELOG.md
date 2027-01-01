@@ -1,5 +1,11 @@
 # @politty/loculus
 
+## 0.8.3
+
+### Patch Changes
+
+- 3325e1c: chore(deps): update dependency @inquirer/prompts to v10.0.2
+
 ## 0.8.2
 
 ### Patch Changes

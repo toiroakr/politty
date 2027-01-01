@@ -1,5 +1,15 @@
 # politty
 
+## 0.21.3
+
+### Patch Changes
+
+- 5b8e19a: Declare the content mapper's `.politty` extension in each package, so `contentMappers` entries in `tsconfig.json` no longer need `"extensions": [".politty"]`. Existing entries that list it keep working.
+- 3325e1c: chore(deps): update dependency @inquirer/prompts to v10.0.2
+- Updated dependencies [5b8e19a]
+- Updated dependencies [3325e1c]
+  - @politty/zod@0.11.3
+
 ## 0.21.2
 
 ### Patch Changes
