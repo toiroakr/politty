@@ -266,7 +266,7 @@ runMain(cli, {
 
 ### Deriving `GlobalArgs` from `runMain` (content mapper)
 
-Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/zod-mini`) ships a TypeScript content mapper. It reads the `runMain(command, { globalArgs, deps })` call in your CLI's entry module and augments `GlobalArgs` with the schema's output type, and `Deps` with the type of `deps`, so every `defineCommand` sees the global options and `args.$deps` without `createDefineCommand` or a hand-written `declare module`. Either option alone is enough, and an entry that sets neither is left alone. Enable it in `tsconfig.json` for the package you import from, and name the module that calls `runMain` with the `entry` option, relative to `tsconfig.json`:
+Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/zod-mini`, `@politty/standard`) ships a TypeScript content mapper. It reads the `runMain(command, { globalArgs, deps })` call in your CLI's entry module and augments `GlobalArgs` with the schema's output type, and `Deps` with the type of `deps`, so every `defineCommand` sees the global options and `args.$deps` without `createDefineCommand` or a hand-written `declare module`. Either option alone is enough, and an entry that sets neither is left alone. Enable it in `tsconfig.json` for the package you import from, and name the module that calls `runMain` with the `entry` option, relative to `tsconfig.json`:
 
 ```jsonc
 {
@@ -275,7 +275,7 @@ Each politty package (`politty`, `@politty/zod`, `@politty/valibot`, `@politty/z
 }
 ```
 
-Type-check with `--runExternalCode`, using TypeScript 7.1 or later (`tsc`) or [tsrs](https://github.com/oxc-project/tsrs), its Rust port (`tsrs`); both run content mappers. Without the flag they report error TS18068. Editors start the mapper only after you trust the folder. TypeScript older than 7.1 ignores `contentMappers`, and then the global options are not part of `args`' type. 7.1 is not released yet: install the beta (`npm i -D typescript@beta`) or a nightly build (`npm i -D typescript@next`).
+Type-check with `--runExternalCode`, using TypeScript 7.1 or later (`tsc`) or [tsrs](https://github.com/oxc-project/tsrs), its Rust port (`tsrs`); both run content mappers. Without the flag they report error TS18068. Editors start the mapper only after you trust the folder. TypeScript older than 7.1 ignores `contentMappers`, and then the global options are not part of `args`' type. The 7.1 beta and the `tsrs` builds based on it do not read the mapper's file extension from the politty package: upgrade (`npm i -D typescript@latest` or `tsrs@latest`), or add `"extensions": [".politty"]` to the `contentMappers` entry.
 
 The mapper reads the entry with the TypeScript 7.1 JavaScript API, from the `typescript` or `tsrs` package installed in the project, whichever it finds first. Name one with the `compiler` option (`"typescript"` or `"tsrs"`) to use it even when both are installed.
 
