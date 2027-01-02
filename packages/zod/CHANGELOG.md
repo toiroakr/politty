@@ -1,5 +1,11 @@
 # @politty/zod
 
+## 0.11.4
+
+### Patch Changes
+
+- ce8b6e0: chore(deps): update dependency @inquirer/prompts to v10.0.3
+
 ## 0.11.3
 
 ### Patch Changes
